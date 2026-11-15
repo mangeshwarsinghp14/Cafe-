@@ -26,9 +26,10 @@ The app opens offline once installed, but scanning a location needs internet (ma
 
 | File | What it is |
 |---|---|
-| `index.html` | Current app (v2) |
+| `index.html` | Current app (v3) |
 | `versions/garcha_cafe_planner_v1.html` | v1 — own-café plan only |
 | `versions/garcha_cafe_planner_v2.html` | v2 — adds franchise, permissions & funding, installable app |
+| `versions/garcha_cafe_planner_v3.html` | v3 — "Location received, scanning now" message with a progress bar |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Installable-app files |
 
 ## Data & accuracy

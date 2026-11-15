@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- © mangeshwarsinghp14 — All rights reserved / Contact: mangeshwarsinghp14@gmail.com -->
-<!-- Garcha Cafe Planner v2 — rule-based (no AI) cafe planning from a location, using OpenStreetMap data -->
+<!-- Garcha Cafe Planner v3 — rule-based (no AI) cafe planning from a location, using OpenStreetMap data -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -33,6 +33,23 @@ button:disabled{opacity:.55;cursor:wait}
 .hint{font-size:12px;color:var(--mute);margin-top:6px}
 #status{margin-top:8px;font-size:13px}
 #status.err{color:var(--bad)}
+#prog{display:none;margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fffdf9}
+#prog.on{display:block}
+#progHead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;margin-bottom:6px}
+#progHead b{color:var(--brand)}
+.pbar{height:12px;border-radius:6px;background:#eee6da;overflow:hidden}
+.pbar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#b8641f,#7a3e12);transition:width .35s ease}
+#prog.err .pbar i{background:var(--bad)}
+#prog.done .pbar i{background:var(--good)}
+#progSteps{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:3px 12px;font-size:12px;color:var(--mute)}
+#progSteps li::before{content:'○ ';}
+#progSteps li.act{color:var(--ink);font-weight:600}
+#progSteps li.act::before{content:'◔ ';color:var(--brand2)}
+#progSteps li.ok{color:var(--good)}
+#progSteps li.ok::before{content:'✓ ';}
+#progSteps li.bad{color:var(--bad)}
+#progSteps li.bad::before{content:'✕ ';}
+#progDetail{font-size:12px;color:var(--mute);margin-top:4px;min-height:1em}
 #map{height:420px;border-radius:12px;border:1px solid var(--line)}
 #mapCard{position:sticky;top:10px;align-self:start}
 .grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px}
@@ -99,6 +116,12 @@ svg text{font-size:10px;fill:#5f6670}
     <div class="hint">Tip: you can also click on the map to drop the pin. Short Google links (maps.app.goo.gl) must be opened first — then copy the long address-bar link. A 10 km scan of a big city can take 1–2 minutes.</div>
     <div id="cands"></div>
     <div id="status"></div>
+    <div id="prog" role="status" aria-live="polite">
+      <div id="progHead"><span id="progMsg"></span><span><b id="progPct">0%</b> · <span id="progTime">0 s</span></span></div>
+      <div class="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progBar"><i id="progFill"></i></div>
+      <div id="progDetail"></div>
+      <ul id="progSteps"></ul>
+    </div>
   </div>
 
   <div class="grid2">
@@ -116,7 +139,7 @@ svg text{font-size:10px;fill:#5f6670}
     </div>
   </div>
 </main>
-<footer>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Geocoding: Nominatim / Photon · All analysis runs in your browser with fixed rules. Figures are planning estimates — verify on the ground.<br>© mangeshwarsinghp14 — Garcha Cafe Planner v2</footer>
+<footer>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Geocoding: Nominatim / Photon · All analysis runs in your browser with fixed rules. Figures are planning estimates — verify on the ground.<br>© mangeshwarsinghp14 — Garcha Cafe Planner v3</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
@@ -273,14 +296,22 @@ async function resolveInput(){
 }
 
 /* ================= Overpass ================= */
-async function overpass(q){
-  let last;
+async function readJSONWithProgress(r,onBytes){
+  if(!r.body||!r.body.getReader)return r.json();
+  const rd=r.body.getReader(),parts=[];let n=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;if(onBytes)onBytes(n);}
+  const buf=new Uint8Array(n);let o=0;for(const p of parts){buf.set(p,o);o+=p.length;}
+  return JSON.parse(new TextDecoder().decode(buf));
+}
+async function overpass(q,label){
+  let last,i=0;
   for(const url of OVERPASS){
-    const c=new AbortController();const t=setTimeout(()=>c.abort(),190000);
+    i++;const c=new AbortController();const t=setTimeout(()=>c.abort(),190000);
+    Prog.detail((i>1?'Server busy — trying backup map server '+i+' of '+OVERPASS.length+'. ':'')+'Waiting for '+label+' from the map server…');
     try{const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:c.signal});
+      if(!r.ok){clearTimeout(t);last=new Error('server '+r.status);continue;}
+      const j=await readJSONWithProgress(r,n=>Prog.detail('Receiving '+label+'… '+(n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB')));
       clearTimeout(t);
-      if(!r.ok){last=new Error('server '+r.status);continue;}
-      const j=await r.json();
       if(j.remark&&/timed out|out of memory|runtime error/i.test(j.remark)&&!(j.elements||[]).length){last=new Error(j.remark.slice(0,80));continue;}
       return j;
     }catch(e){clearTimeout(t);last=e;}
@@ -911,21 +942,51 @@ async function run(lat,lng){
     S.lat=lat;S.lng=lng;S.R=+$('#radius').value;S.srcErr='';S.mv=null;
     try{localStorage.setItem('gcp_last',JSON.stringify({lat,lng,q:$('#loc').value,r:S.R}));}catch(e){}
     pin();if(S.map)S.map.setView([lat,lng],S.R>5?12:13);
-    status('Reading the address…');
+    status('');
+    Prog.start(lat,lng);
+    Prog.step(1);
     S.place=await reverse(lat,lng);S.cc=S.place.cc;S.city=S.place.city;S.cur=S.cc==='in'?'INR':'USD';
-    status('Scanning '+S.R+' km for cafés, restaurants, colleges, offices, hospitals, stations, malls… (20–120 s)');
-    const main=await overpass(qMain(lat,lng,S.R*1000));
+    Prog.msg('Location received — '+esc(S.place.area?S.place.area+', ':'')+esc(S.place.city||(lat.toFixed(4)+', '+lng.toFixed(4)))+'. Scanning now…');
+    Prog.step(2);
+    const main=await overpass(qMain(lat,lng,S.R*1000),'cafés, colleges, offices & other places within '+S.R+' km');
+    const nMain=(main.elements||[]).filter(e=>e.type!=='count').length;
+    Prog.detail(nMain+' places received.');
     await sleep(1500);
-    status('Scanning '+Math.max(S.R,15)+' km for markets, wholesalers, frozen food, dairy, staffing agencies…');
-    let src={elements:[]};try{src=await overpass(qSrc(lat,lng,Math.max(S.R,15)*1000));}catch(e){S.srcErr=e.message;}
-    status('Analysing…');
+    Prog.step(3);
+    let src={elements:[]};try{src=await overpass(qSrc(lat,lng,Math.max(S.R,15)*1000),'suppliers & staffing agencies within '+Math.max(S.R,15)+' km');}catch(e){S.srcErr=e.message;Prog.fail(3,'Supplier scan skipped — servers busy. The rest of the plan continues.');}
+    Prog.step(4);Prog.detail('Working out gaps, concept, best spots, sourcing, staff, money and franchise fit…');
+    await sleep(60);
     S.A=analyse(main,src);
     const cand=S.A.groups.filter(g=>g.k!=='bar');S.primary=cand[0].k;S.secondary=pickSecondary(S.primary);
     S.brR=null;S.fv=null;S.brand=null;S.P=buildPlan();curTab='ov';renderAll();drawMap();
-    status('Done — '+S.A.food.length+' food outlets, '+S.A.drv.length+' demand points, '+S.A.sEls.length+' supplier/staffing places analysed.');
-  }catch(e){status(esc(e.message||String(e)),true);console.error(e);}
+    Prog.done('Done — '+S.A.food.length+' food outlets, '+S.A.drv.length+' demand points, '+S.A.sEls.length+' supplier/staffing places analysed.');
+  }catch(e){Prog.error(esc(e.message||String(e)));console.error(e);}
   finally{setBusy(false);}
 }
+/* ================= progress bar (v3) ================= */
+const Prog={
+  steps:[['Location received',0,5],['Reading the address',5,12],['Scanning cafés, restaurants, colleges, offices…',12,62],['Scanning suppliers & staffing agencies',62,88],['Analysing & building the plan',88,99]],
+  cur:-1,pct:0,target:0,t0:0,timer:null,
+  el:id=>document.getElementById(id),
+  start(lat,lng){
+    clearInterval(this.timer);this.cur=-1;this.pct=0;this.t0=Date.now();
+    const box=this.el('prog');box.className='on';
+    this.el('progSteps').innerHTML=this.steps.map((s,i)=>'<li id="ps'+i+'">'+s[0]+'</li>').join('');
+    this.msg('📍 Location received ('+lat.toFixed(5)+', '+lng.toFixed(5)+'). Scanning now…');this.detail('');
+    this.step(0);
+    this.timer=setInterval(()=>{const s=Math.round((Date.now()-this.t0)/1000);this.el('progTime').textContent=s+' s';
+      if(this.cur>=0){const hi=this.steps[this.cur][2]-0.5;this.pct+=(hi-this.pct)*0.025;this.paint();}},300);
+  },
+  step(i){for(let k=0;k<i;k++){const li=this.el('ps'+k);if(li&&!li.classList.contains('bad'))li.className='ok';}
+    this.cur=i;this.pct=Math.max(this.pct,this.steps[i][1]);const li=this.el('ps'+i);if(li)li.className='act';this.paint();},
+  paint(){const v=Math.min(100,Math.round(this.pct));this.el('progFill').style.width=v+'%';this.el('progPct').textContent=v+'%';this.el('progBar').setAttribute('aria-valuenow',v);},
+  msg(t){this.el('progMsg').innerHTML=t;},
+  detail(t){const d=this.el('progDetail');if(d)d.textContent=t;},
+  fail(i,t){const li=this.el('ps'+i);if(li)li.className='bad';this.detail(t);},
+  done(t){clearInterval(this.timer);for(let k=0;k<this.steps.length;k++){const li=this.el('ps'+k);if(li&&!li.classList.contains('bad'))li.className='ok';}
+    this.pct=100;this.paint();this.el('prog').className='on done';this.msg('✅ '+t);this.detail('Scan finished in '+Math.round((Date.now()-this.t0)/1000)+' s.');},
+  error(t){clearInterval(this.timer);if(this.cur>=0){const li=this.el('ps'+this.cur);if(li)li.className='bad';}this.el('prog').className='on err';this.msg('⚠️ '+t);this.detail('Press "Analyse & plan" to try again.');}
+};
 $('#btnGo').onclick=async()=>{try{const p=await resolveInput();await run(p.lat,p.lng);}catch(e){status(esc(e.message),true);setBusy(false);}};
 $('#loc').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnGo').click();});
 $('#btnMe').onclick=()=>{if(!navigator.geolocation){status('This browser cannot share location.',true);return;}status('Getting your location…');
