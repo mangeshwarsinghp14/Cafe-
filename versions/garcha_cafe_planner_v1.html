@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<!-- © mangeshwarsinghp14 — All rights reserved / Contact: mangeshwarsinghp14@gmail.com -->
+<!-- Garcha Cafe Planner v1 — rule-based (no AI) cafe planning from a location, using OpenStreetMap data -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garcha Cafe Planner</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1f2328;--mute:#5f6670;--line:#e3dfd6;--brand:#7a3e12;--brand2:#b8641f;--good:#1f7a4d;--warn:#b26b00;--bad:#b3261e;--blue:#1f5fa8;--chip:#f1ebe2}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--brand);color:#fff;padding:14px 18px}
+header h1{margin:0;font-size:20px;letter-spacing:.3px}
+header p{margin:2px 0 0;opacity:.85;font-size:13px}
+main{max-width:1280px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.row>*{flex:1 1 auto}
+label{font-size:12px;color:var(--mute);display:block;margin-bottom:3px}
+input,select,button{font:inherit}
+input[type=text],input[type=number],select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+button{padding:9px 14px;border-radius:8px;border:1px solid var(--brand);background:var(--brand);color:#fff;cursor:pointer;white-space:nowrap}
+button.sec{background:#fff;color:var(--brand)}
+button:disabled{opacity:.55;cursor:wait}
+.hint{font-size:12px;color:var(--mute);margin-top:6px}
+#status{margin-top:8px;font-size:13px}
+#status.err{color:var(--bad)}
+#map{height:420px;border-radius:12px;border:1px solid var(--line)}
+#mapCard{position:sticky;top:10px;align-self:start}
+.grid2{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px}
+@media(max-width:900px){.grid2{grid-template-columns:1fr}#map{height:320px}#mapCard{position:static}}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs button{background:var(--chip);color:var(--ink);border:1px solid var(--line);padding:6px 11px;font-size:13px}
+.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.panel{display:none}.panel.on{display:block}
+h2{font-size:17px;margin:4px 0 10px}
+h3{font-size:15px;margin:16px 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:10px;background:#fffdf9}
+.kpi b{display:block;font-size:22px;color:var(--brand)}
+.kpi span{font-size:12px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 7px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#faf7f1;font-weight:600}
+.tw{overflow-x:auto}
+.bar{height:8px;border-radius:4px;background:#eee;position:relative;min-width:80px}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:var(--chip);margin:1px 2px 1px 0}
+.tF{background:#e3f3e9;color:#155c38}.tZ{background:#e2ecf8;color:#1f4f8a}.tG{background:#fbefd9;color:#8a5200}.tB{background:#eee;color:#444}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.note{background:#fff8e8;border:1px solid #f0dfb5;border-radius:10px;padding:10px;font-size:13px}
+.concept{background:linear-gradient(135deg,#fff7ee,#fff);border:1px solid #ecd6bd;border-radius:12px;padding:14px}
+.concept .big{font-size:19px;font-weight:700;color:var(--brand)}
+ul{margin:6px 0;padding-left:20px}
+li{margin:3px 0}
+a{color:var(--blue)}
+.links a{display:inline-block;margin:2px 8px 2px 0;font-size:12px}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.mini{border:1px solid var(--line);border-radius:10px;padding:10px}
+.mini h4{margin:0 0 6px;font-size:14px}
+.money{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.out{font-weight:700}
+#exportBar{display:none}
+.cand{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);border:1px solid var(--line);margin:4px 0}
+footer{font-size:12px;color:var(--mute);text-align:center;padding:14px}
+svg text{font-size:10px;fill:#5f6670}
+@media print{header,#inputCard,.tabs,#exportBar,#mapCard,footer{display:none!important}.panel{display:block!important;page-break-inside:auto}.card{border:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Garcha Cafe Planner</h1>
+  <p>Plan a cafe from just a location: competitors, gaps, concept, sourcing, staff, money and licences. Works out rules from OpenStreetMap data — no AI used.</p>
+</header>
+<main>
+  <div class="card" id="inputCard">
+    <div class="row">
+      <div style="flex:4 1 320px">
+        <label for="loc">Location — paste a Google Maps link, type "lat, lng", or a place name</label>
+        <input type="text" id="loc" placeholder="e.g. https://www.google.com/maps/@30.7333,76.7794,15z   or   30.7333, 76.7794   or   Sector 17, Chandigarh">
+      </div>
+      <div style="flex:1 1 110px">
+        <label for="radius">Scan radius</label>
+        <select id="radius"><option value="2">2 km</option><option value="3">3 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select>
+      </div>
+      <div style="flex:0 0 auto" class="row">
+        <button id="btnGo">Analyse &amp; plan</button>
+        <button id="btnMe" class="sec" title="Use this device's location">My location</button>
+      </div>
+    </div>
+    <div class="hint">Tip: you can also click on the map to drop the pin. Short Google links (maps.app.goo.gl) must be opened first — then copy the long address-bar link. A 10 km scan of a big city can take 1–2 minutes.</div>
+    <div id="cands"></div>
+    <div id="status"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" id="mapCard"><div id="map"></div><div class="hint" id="mapHint">Red = food outlets, blue = demand drivers (colleges, offices, hospitals…), green = suppliers, purple = staffing. Shaded squares = best micro-locations for the chosen concept.</div></div>
+    <div class="card" id="resultCard">
+      <div id="exportBar" class="row" style="margin-bottom:10px">
+        <button class="sec" id="btnWA">Copy WhatsApp summary</button>
+        <a id="lnkWA" href="#" target="_blank" rel="noopener" style="flex:0 0 auto;align-self:center">Open in WhatsApp</a>
+        <button class="sec" id="btnReport">Download report (.html)</button>
+        <button class="sec" id="btnCSV">Competitors CSV</button>
+        <button class="sec" id="btnPrint">Print / PDF</button>
+      </div>
+      <div class="tabs" id="tabs"></div>
+      <div id="panels"><div class="note">Enter a location and press <b>Analyse &amp; plan</b>. The app scans every café, restaurant, college, office, hospital, mall, station, market, wholesaler and staffing agency around it, then builds a full plan.</div></div>
+    </div>
+  </div>
+</main>
+<footer>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Geocoding: Nominatim / Photon · All analysis runs in your browser with fixed rules. Figures are planning estimates — verify on the ground.<br>© mangeshwarsinghp14 — Garcha Cafe Planner v1</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+'use strict';
+/* ================= helpers ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const pct=v=>(v==null||!isFinite(v))?'–':Math.round(v*100)+'%';
+function hav(a,b,c,d){const R=6371,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r;const h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+function fastD(lat1,lng1,lat2,lng2,cosL){const x=(lng2-lng1)*cosL*111.32,y=(lat2-lat1)*111.32;return Math.sqrt(x*x+y*y);}
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const NOMI='https://nominatim.openstreetmap.org';
+const S={lat:null,lng:null,R:5,place:null,cc:'',city:'',A:null,P:null,map:null,lay:{},primary:null,secondary:null,srcErr:''};
+function status(msg,err){const el=$('#status');el.className=err?'err':'';el.innerHTML=msg||'';}
+function setBusy(b){$('#btnGo').disabled=b;$('#btnMe').disabled=b;}
+function gmapsSearch(q){return 'https://www.google.com/maps/search/'+encodeURIComponent(q)+'/@'+S.lat.toFixed(5)+','+S.lng.toFixed(5)+',13z';}
+function gSearch(q){return 'https://www.google.com/search?q='+encodeURIComponent(q+(S.city?' '+S.city:''));}
+function imSearch(q){return 'https://dir.indiamart.com/search.mp?ss='+encodeURIComponent(q+(S.city?' '+S.city:''));}
+function dirLink(lat,lng){return 'https://www.google.com/maps/dir/?api=1&destination='+lat.toFixed(6)+','+lng.toFixed(6);}
+function osmLink(p){return 'https://www.openstreetmap.org/'+p.type+'/'+p.oid;}
+function searchLinks(q){let h='<span class="links"><a href="'+gmapsSearch(q)+'" target="_blank" rel="noopener">Google Maps: '+esc(q)+'</a>';if(S.cc==='in')h+='<a href="'+imSearch(q)+'" target="_blank" rel="noopener">IndiaMART</a>';h+='<a href="'+gSearch(q)+'" target="_blank" rel="noopener">Web</a></span>';return h;}
+function money(n){if(n==null||!isFinite(n))return '–';const inr=S.cur==='INR';const v=Math.round(n);return (v<0?'-':'')+(inr?'₹':'$')+Math.abs(v).toLocaleString(inr?'en-IN':'en-US');}
+function fmtH(h){h=((h%24)+24)%24;const hh=Math.floor(h),mm=Math.round((h-hh)*60);return String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0');}
+function dl(name,text,type){const b=new Blob([text],{type:type||'text/plain'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true;}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy');}catch(_){}ta.remove();return ok;}}
+
+/* ================= reference data (rules) ================= */
+const DRIVERS=[
+ ['students','Students & education'],['offices','Office workers'],['health','Hospitals & clinics'],['tourism','Tourists & visitors'],
+ ['transit','Commuters & transit'],['retail','Shoppers & leisure'],['fitness','Fitness & sports'],['residential','Residents & families'],['industrial','Industrial workforce']];
+const K={students:150,offices:250,health:100,tourism:150,transit:120,retail:120,fitness:80,residential:300,industrial:60};
+function prof(o){const a=[];for(let h=0;h<24;h++)a.push(o[h]!=null?o[h]:0.05);return a;}
+const PROFILE={
+ students:prof({7:.2,8:.4,9:.5,10:.6,11:.8,12:1,13:1,14:.8,15:.8,16:.9,17:1,18:.9,19:.8,20:.7,21:.6,22:.5,23:.35,0:.2,1:.1}),
+ offices:prof({7:.3,8:.7,9:.8,10:.6,11:.6,12:.8,13:1,14:.9,15:.6,16:.7,17:.8,18:.6,19:.4,20:.2,21:.1}),
+ health:prof({0:.3,1:.25,2:.2,3:.2,4:.2,5:.25,6:.35,7:.5,8:.7,9:.8,10:.9,11:.9,12:.9,13:.8,14:.7,15:.6,16:.6,17:.6,18:.6,19:.5,20:.5,21:.4,22:.35,23:.3}),
+ tourism:prof({7:.2,8:.35,9:.5,10:.6,11:.7,12:.8,13:.9,14:.8,15:.7,16:.7,17:.8,18:.9,19:1,20:.9,21:.7,22:.4}),
+ transit:prof({5:.2,6:.5,7:.8,8:1,9:.9,10:.6,11:.5,12:.5,13:.55,14:.5,15:.5,16:.6,17:.9,18:1,19:.9,20:.7,21:.5,22:.4,23:.2}),
+ retail:prof({9:.1,10:.3,11:.5,12:.6,13:.7,14:.6,15:.6,16:.7,17:.8,18:.9,19:1,20:1,21:.8,22:.4}),
+ fitness:prof({5:.5,6:.9,7:1,8:.8,9:.4,10:.2,16:.3,17:.6,18:.9,19:.9,20:.6,21:.3}),
+ residential:prof({7:.4,8:.5,9:.4,10:.3,11:.3,12:.4,13:.4,14:.3,15:.3,16:.4,17:.5,18:.7,19:.9,20:1,21:1,22:.7,23:.3}),
+ industrial:prof({6:.6,7:.8,8:.7,9:.5,10:.5,11:.6,12:.8,13:1,14:.6,15:.5,16:.5,17:.7,18:.5,19:.3,20:.3,21:.3,22:.3,23:.2})};
+/* source codes: F = fresh/in-house, Z = frozen, G = ready gravy/sauce/base, B = bought-in ready */
+const GROUPS=[
+ {k:'coffee',tk:0.9,label:'Coffee & café',bev:1,tags:['coffee_shop','coffee','cafe','espresso'],re:/(coffee|caf[eé]|brew|espresso|barista|roaster)/i,base:[1,1],
+  a:{students:1,offices:1,tourism:.7,retail:.8,residential:.5,health:.5,transit:.6,fitness:.3,industrial:.2},
+  menu:[['Espresso / Americano','F','Beans from a local roaster; grinder + espresso machine'],['Cappuccino / Latte','F','Fresh full-cream milk daily'],['Cold coffee / Frappé','F','Milk + ice + syrup'],['Iced tea / Lemonade','B','Syrups & concentrates'],['Croissant / Danish','Z','Frozen bake-off dough — bake in a convection oven'],['Brownie / Muffin','B','Local bakery or bake in-house']]},
+ {k:'tea',tk:0.45,label:'Chai & tea bar',bev:1,tags:['tea','bubble_tea','chai'],re:/\b(chai|chaayos|tapri|tea|kulhad|bubble)\b/i,base:[.9,.4],
+  a:{students:1,offices:.9,transit:1,industrial:.9,health:.6,residential:.5,retail:.4,tourism:.4},
+  menu:[['Masala / kulhad chai','F','Milk, CTC tea, fresh ginger & elaichi'],['Lemon / green / herbal tea','F','Loose leaf + fresh lemon'],['Bubble tea','B','Tapioca pearls & flavour powders'],['Bun maska / toast','B','Daily bakery order'],['Samosa / kachori','Z','Frozen, fry to order'],['Masala Maggi','B','Instant noodles + fresh veg']]},
+ {k:'bakery',tk:0.8,label:'Bakery, cakes & desserts',bev:1,tags:['cake','dessert','donut','pastry','bakery','ice_cream','frozen_yogurt','waffle','crepe','chocolate','gelato','cupcake','pancake'],re:/(bake|bakery|cake|patisserie|pastry|dessert|donut|doughnut|waffle|ice ?cream|gelato|kulfi|creamery|brownie|cookie)/i,base:[.9,.9],
+  a:{residential:1,retail:.8,students:.7,tourism:.6,offices:.4,health:.3,transit:.3,industrial:.1},
+  menu:[['Celebration cakes','F','Bake in-house or tie up with a home baker'],['Pastries & cupcakes','F','Whipping cream, chocolate compound'],['Cookies & brownies','F','Bulk flour, butter, cocoa'],['Veg / chicken puffs','Z','Frozen puff-pastry sheets'],['Garlic bread','B','Daily bakery bread'],['Sundaes & shakes','B','Bulk ice-cream tubs']]},
+ {k:'sweets',tk:0.7,label:'Indian sweets & mithai',tags:['indian_sweets','sweets','mithai','sweet'],re:/\b(sweets?|mithai|halwai|misthan|mishti)\b/i,base:[.6,.05],
+  a:{residential:1,retail:.6,tourism:.5,transit:.4,offices:.3,students:.3,health:.3,industrial:.3},
+  menu:[['Gulab jamun / rasgulla','B','Wholesale halwai / tinned'],['Kaju katli & dry sweets','B','Wholesale halwai'],['Samosa / kachori','Z','Frozen, fry to order'],['Lassi / chaach','F','Fresh curd daily'],['Rabri / kheer','F','Full-cream milk']]},
+ {k:'north',tk:1.1,label:'Indian meals, thali & North Indian',tags:['indian','north_indian','punjabi','mughlai','regional','thali','rajasthani','gujarati','bengali','maharashtrian','kashmiri','awadhi','bihari','goan','himachali','pahadi'],re:/(dhaba|punjab|tandoor|thali|bhojanalaya|mughlai|amritsari|paratha|chole|rajma|rasoi|bhojan)/i,base:[.9,.3],
+  a:{offices:.8,residential:.8,transit:.8,industrial:.9,health:.6,students:.6,tourism:.6,retail:.5},
+  menu:[['Dal makhani','G','Ready makhani base'],['Paneer butter masala','G','Makhani base + fresh paneer'],['Chole / rajma','G','Onion-tomato masala base'],['Veg thali','F','Mix of fresh + base gravies'],['Laccha paratha / roti','Z','Frozen parathas (or fresh dough)'],['Jeera rice','F','Bulk basmati']]},
+ {k:'south',tk:0.7,label:'South Indian',tags:['south_indian','dosa','idli','kerala','chettinad','udupi','andhra','tamil','karnataka'],re:/(dosa|idli|udupi|madras|south ?indian|kerala|chettinad|andhra|saravana|sagar ratna)/i,base:[.7,.15],
+  a:{offices:.9,health:.8,residential:.7,students:.7,transit:.6,retail:.4,tourism:.5,industrial:.5,fitness:.3},
+  menu:[['Masala dosa','B','Ready batter (or grind in-house)'],['Idli-vada sambar','G','Sambar premix + fresh veg'],['Uttapam','B','Ready batter'],['Coconut chutney','F','Fresh coconut daily'],['Filter coffee','F','Chicory blend'],['Upma / pongal','F','Dry grocery']]},
+ {k:'street',tk:0.5,label:'Street food & chaat',tags:['chaat','street_food','pav_bhaji','vada_pav','snacks','indian_snacks','golgappa','pani_puri'],re:/(chaat|golgapp|pani ?puri|puchk|tikki|pav ?bhaji|vada ?pav|bhel|kachori|samosa|street)/i,base:[.8,.3],
+  a:{students:1,transit:1,residential:.8,retail:.7,tourism:.6,offices:.5,industrial:.6,health:.3},
+  menu:[['Pav bhaji','G','Bhaji base + daily pav'],['Aloo tikki chaat','Z','Frozen tikki'],['Pani puri','B','Ready puris + fresh pani'],['Vada pav','Z','Frozen vada or fresh'],['Dahi bhalla','F','Fresh curd'],['Samosa chaat','Z','Frozen samosa']]},
+ {k:'chinese',tk:0.9,label:'Chinese / Indo-Chinese',tags:['chinese','indo_chinese','indochinese','hakka','cantonese','szechuan'],re:/(chinese|chow|manchurian|hakka|schezwan|szechuan|dragon|wok|noodle)/i,base:[.7,.5],
+  a:{students:1,residential:.7,offices:.6,retail:.5,transit:.5,tourism:.3,industrial:.4},
+  menu:[['Hakka noodles','B','Dry noodles in bulk'],['Veg manchurian','Z','Frozen balls + ready manchurian sauce (G)'],['Chilli paneer / chicken','G','Chilli sauce base'],['Fried rice','F','Day-old rice + fresh veg'],['Spring rolls','Z','Frozen'],['Schezwan specials','G','Schezwan sauce']]},
+ {k:'asian',tk:0.8,label:'Momos & Pan-Asian',tags:['asian','japanese','sushi','korean','thai','vietnamese','ramen','tibetan','momo','nepalese','pan_asian','dim_sum','burmese','malaysian','indonesian'],re:/(momo|sushi|ramen|korean|thai|japan|tibet|nepal|pan ?asian|dim ?sum|\bbao\b|\bpho\b)/i,base:[.6,.7],
+  a:{students:1,offices:.6,retail:.6,tourism:.5,residential:.5,transit:.5},
+  menu:[['Steamed momos','Z','Frozen momos — fastest ramp-up'],['Fried / tandoori momos','Z','Frozen + tandoori marinade (G)'],['Thukpa / ramen bowl','G','Stock base + fresh veg'],['Korean bun / bao','Z','Frozen bao'],['Thai curry bowl','G','Curry paste'],['Sushi rolls','F','Only with a trained chef']]},
+ {k:'pizza',tk:1.1,label:'Pizza & Italian',tags:['pizza','italian','pasta','italian_pizza'],re:/(pizz|italian|pasta|trattoria)/i,base:[.8,.9],
+  a:{students:1,residential:.8,retail:.7,offices:.5,tourism:.5},
+  menu:[['Margherita pizza','Z','Frozen pizza base + ready pizza sauce (G)'],['Paneer tikka / farmhouse pizza','Z','Frozen base + fresh toppings'],['Pasta arrabbiata / alfredo','G','Ready red & white sauce'],['Garlic bread','B','Daily bread'],['Mozzarella','Z','Bulk frozen/chilled block'],['Choco lava cake','Z','Frozen']]},
+ {k:'burger',tk:0.9,label:'Burgers & fried chicken',tags:['burger','chicken','fried_chicken','american','wings','hot_dog','fries'],re:/(burger|fried chicken|wings|hot ?dog|fries)/i,base:[.8,1],
+  a:{students:1,retail:.8,transit:.7,residential:.6,offices:.5,tourism:.4},
+  menu:[['Aloo tikki / veg burger','Z','Frozen patty + daily buns'],['Chicken burger','Z','Frozen patty'],['French fries','Z','Frozen fries'],['Nuggets / popcorn chicken','Z','Frozen'],['Peri-peri wings','Z','Frozen + ready marinade (G)'],['Thick shakes','F','Milk + ice-cream tubs']]},
+ {k:'wraps',tk:0.7,label:'Rolls, wraps & sandwiches',tags:['sandwich','wrap','shawarma','kathi_roll','roll','sub','frankie','doner','bagel'],re:/(sandwich|\bsubs?\b|subway|\bwraps?\b|\brolls?\b|kathi|frankie|shawarma|doner|bagel)/i,base:[.7,.8],
+  a:{offices:1,students:.9,transit:.9,health:.6,retail:.5,industrial:.5},
+  menu:[['Paneer / chicken tikka roll','G','Tikka marinade + frozen parathas (Z)'],['Grilled sandwich','B','Daily bread + fresh veg'],['Club sandwich','B','Bread, cheese slices'],['Shawarma','G','Ready marinade + pita/rumali (B)'],['Egg roll','F','Fresh eggs'],['Sub-style sandwich','B','Sub rolls from bakery']]},
+ {k:'healthy',tk:1.0,label:'Healthy bowls, salads & juices',bev:1,tags:['salad','juice','smoothie','healthy','vegan','organic','poke','bowl','raw_food','acai','protein','health_food'],re:/(salad|juice|smoothie|health|vegan|organic|poke|\bbowls?\b|protein|keto|sprout)/i,base:[.5,.7],
+  a:{fitness:1,offices:.9,health:.8,students:.4,retail:.5,residential:.5,tourism:.4},
+  menu:[['Grain / Buddha bowls','F','Fresh veg + grains'],['Quinoa / sprouts salad','F','Daily from mandi'],['Fresh juices','F','Fruit from mandi daily'],['Smoothies','Z','Frozen fruit'],['Protein shakes','B','Whey + milk'],['Grilled paneer / chicken','G','Ready marinade']]},
+ {k:'biryani',tk:1.1,label:'Biryani, kebabs & grills',tags:['biryani','kebab','barbecue','bbq','grill','tandoori','hyderabadi','lucknowi','nihari'],re:/(biry|biriyani|kebab|kabab|tikka|bbq|barbe|grill|nihari)/i,base:[.7,.6],
+  a:{residential:.9,offices:.6,students:.7,industrial:.6,transit:.5,tourism:.5},
+  menu:[['Veg / chicken biryani','G','Biryani base & masala'],['Seekh kebab','Z','Frozen kebabs'],['Tikka platter','G','Ready marinade'],['Raita & salan','F','Fresh curd'],['Rumali roti','B','Bought-in']]},
+ {k:'seafood',tk:1.4,label:'Seafood',tags:['seafood','fish','fish_and_chips'],re:/(fish|seafood|prawn|crab|coastal|malvani)/i,base:[.3,.5],
+  a:{tourism:.8,residential:.5,offices:.3},
+  menu:[['Fish fry','F','Daily fish market'],['Prawn curry','G','Coastal curry base'],['Fish & chips','Z','Frozen fillets + fries'],['Fish tikka','G','Marinade']]},
+ {k:'continental',tk:1.4,label:'Continental, bistro & brunch',tags:['continental','french','european','steak_house','international','british','breakfast','brunch','bistro','spanish'],re:/(bistro|continental|steak|brasserie|european|french|\bdeli\b|brunch|breakfast)/i,base:[.5,.8],
+  a:{tourism:1,offices:.6,retail:.7,residential:.5,students:.3},
+  menu:[['All-day breakfast (eggs, pancakes)','F','Fresh eggs + pancake premix (B)'],['Paninis & toasties','B','Bakery breads'],['Pasta','G','Ready sauces'],['Soups','G','Soup bases'],['Grilled chicken / veg steak','F','Fresh'],['Waffles','B','Premix']]},
+ {k:'mexican',tk:1.1,label:'Mexican',tags:['mexican','tex-mex','tex_mex','tacos','burrito'],re:/(mexican|taco|burrito|nacho|quesadilla)/i,base:[.3,.6],
+  a:{students:.8,retail:.6,offices:.4,tourism:.4},
+  menu:[['Burrito bowl','G','Salsa & bean bases'],['Tacos','Z','Frozen tortillas'],['Nachos','B','Ready chips + cheese sauce'],['Quesadilla','Z','Frozen tortillas']]},
+ {k:'mideast',tk:1.0,label:'Middle Eastern & Mediterranean',tags:['lebanese','arab','arabic','turkish','mediterranean','greek','falafel','middle_eastern','persian','afghan','mandi'],re:/(lebanese|arabian|\barab|turkish|falafel|mediterranean|mandi|persian|afghan|hummus)/i,base:[.3,.5],
+  a:{students:.6,offices:.6,tourism:.6,residential:.4},
+  menu:[['Falafel wrap','Z','Frozen falafel + pita (B)'],['Hummus & pita','G','Ready hummus'],['Chicken mandi','G','Mandi spice base'],['Shawarma platter','G','Marinade']]},
+ {k:'bar',tk:1.8,label:'Bar, pub & brewery',tags:['bar','pub','brewery','beer'],re:null,base:[.4,.8],
+  a:{offices:.8,tourism:.9,retail:.6,residential:.3},
+  menu:[['Bar snacks (fries, nuggets)','Z','Frozen'],['Sliders','Z','Frozen patties'],['Beer / cocktails','B','Needs liquor licence']]}
+];
+const GMAP={};GROUPS.forEach(g=>GMAP[g.k]=g);
+const SRC={F:'Fresh / in-house',Z:'Frozen',G:'Ready gravy / sauce',B:'Bought-in ready'};
+
+/* ================= location input ================= */
+function parseLoc(s){
+  s=s.trim();let m;
+  if(!s)return {};
+  m=s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);if(m)return ll(m[1],m[2]);
+  m=s.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);if(m)return ll(m[1],m[2]);
+  m=s.match(/[?&](?:q|query|ll|center|destination|sll|daddr)=(-?\d+(?:\.\d+)?)\s*(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);if(m)return ll(m[1],m[2]);
+  m=s.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);if(m)return ll(m[1],m[2]);
+  if(/goo\.gl|maps\.app/i.test(s))return {error:'short'};
+  m=s.match(/\/place\/([^/@?]+)/);if(m)return {query:decodeURIComponent(m[1].replace(/\+/g,' '))};
+  m=s.match(/[?&]q=([^&]+)/);if(m&&/^https?:/i.test(s))return {query:decodeURIComponent(m[1].replace(/\+/g,' '))};
+  if(/^https?:/i.test(s))return {error:'url'};
+  return {query:s};
+  function ll(a,b){a=+a;b=+b;if(Math.abs(a)>90||Math.abs(b)>180)return {error:'range'};return {lat:a,lng:b};}
+}
+async function getJSON(url,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms||20000);try{const r=await fetch(url,{signal:c.signal,headers:{'Accept':'application/json'}});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(t);}}
+async function geocode(q){
+  try{const j=await getJSON(NOMI+'/search?format=jsonv2&limit=6&addressdetails=1&q='+encodeURIComponent(q));
+    if(j.length)return j.map(x=>({lat:+x.lat,lng:+x.lon,name:x.display_name}));}catch(e){}
+  try{const j=await getJSON('https://photon.komoot.io/api/?limit=6&q='+encodeURIComponent(q));
+    return (j.features||[]).map(f=>({lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],name:[f.properties.name,f.properties.city,f.properties.state,f.properties.country].filter(Boolean).join(', ')}));}catch(e){}
+  return [];
+}
+async function reverse(lat,lng){
+  try{const j=await getJSON(NOMI+'/reverse?format=jsonv2&zoom=14&addressdetails=1&lat='+lat+'&lon='+lng);
+    const a=j.address||{};return {name:j.display_name||'',cc:(a.country_code||'').toLowerCase(),city:a.city||a.town||a.village||a.county||a.state_district||a.state||'',area:a.suburb||a.neighbourhood||a.quarter||''};}catch(e){}
+  try{const j=await getJSON('https://photon.komoot.io/reverse?lat='+lat+'&lon='+lng);const p=(j.features&&j.features[0]&&j.features[0].properties)||{};
+    return {name:[p.name,p.city,p.state,p.country].filter(Boolean).join(', '),cc:(p.countrycode||'').toLowerCase(),city:p.city||p.county||p.state||'',area:p.district||''};}catch(e){}
+  return {name:'',cc:'',city:'',area:''};
+}
+function pickCandidate(list){
+  return new Promise(res=>{const box=$('#cands');box.innerHTML='<div class="hint">Several places match — pick one:</div>'+list.map((c,i)=>'<button class="cand" data-i="'+i+'">'+esc(c.name)+'</button>').join('');
+    box.querySelectorAll('.cand').forEach(b=>b.onclick=()=>{box.innerHTML='';res(list[+b.dataset.i]);});});
+}
+async function resolveInput(){
+  const p=parseLoc($('#loc').value);
+  if(p.error==='short')throw new Error('Short Google links (maps.app.goo.gl) cannot be read here. Open the link in your browser, wait for the map to load, then copy the full address-bar link (it contains @lat,lng) and paste it.');
+  if(p.error==='url')throw new Error('That link has no coordinates. In Google Maps, right-click the spot → click the coordinates to copy them, then paste here.');
+  if(p.error==='range')throw new Error('Coordinates out of range. Use "latitude, longitude", e.g. 30.7333, 76.7794');
+  if(p.lat!=null)return p;
+  if(!p.query){if(S.lat!=null)return {lat:S.lat,lng:S.lng};throw new Error('Enter a location first, or click on the map.');}
+  status('Finding "'+esc(p.query)+'"…');
+  const r=await geocode(p.query);
+  if(!r.length)throw new Error('Place not found. Try a fuller name (area, city) or paste coordinates.');
+  if(r.length===1)return r[0];
+  status('');return await pickCandidate(r);
+}
+
+/* ================= Overpass ================= */
+async function overpass(q){
+  let last;
+  for(const url of OVERPASS){
+    const c=new AbortController();const t=setTimeout(()=>c.abort(),190000);
+    try{const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:c.signal});
+      clearTimeout(t);
+      if(!r.ok){last=new Error('server '+r.status);continue;}
+      const j=await r.json();
+      if(j.remark&&/timed out|out of memory|runtime error/i.test(j.remark)&&!(j.elements||[]).length){last=new Error(j.remark.slice(0,80));continue;}
+      return j;
+    }catch(e){clearTimeout(t);last=e;}
+  }
+  throw new Error('Map-data servers are busy or unreachable ('+((last&&last.message)||'network')+'). Wait a minute and retry, or try a smaller radius.');
+}
+const COUNT_KEYS=['offices','busStops','parking','apartments','industrial','military'];
+function qMain(lat,lng,r){const a='(around:'+r+','+lat+','+lng+')';return `[out:json][timeout:170];
+(nwr${a}[amenity~"^(cafe|restaurant|fast_food|food_court|ice_cream|bar|pub|biergarten)$"];
+ nwr${a}[shop~"^(bakery|confectionery|pastry|tea|coffee|ice_cream)$"];)->.f;
+.f out center tags;
+(nwr${a}[amenity~"^(university|college|school|library|language_school|music_school|driving_school|prep_school|hospital|clinic|doctors|cinema|theatre|marketplace|bus_station|coworking_space|place_of_worship|community_centre|arts_centre|events_venue|conference_centre)$"];
+ nwr${a}[tourism~"^(hotel|guest_house|hostel|motel|attraction|museum|viewpoint|theme_park|zoo|gallery)$"];
+ nwr${a}[shop~"^(mall|department_store|supermarket)$"];
+ nwr${a}[leisure~"^(fitness_centre|sports_centre|stadium|water_park)$"];
+ way${a}[leisure=park][name];
+ nwr${a}[railway~"^(station|halt)$"];
+ nwr${a}[aeroway=aerodrome];
+ nwr${a}[office=coworking];
+ node${a}[place~"^(suburb|neighbourhood|quarter|village|town)$"];)->.d;
+.d out center tags 9000;
+nwr${a}[office]->.o; .o out count; .o out center tags 3000;
+node${a}[highway=bus_stop]; out count;
+nwr${a}[amenity=parking]; out count;
+way${a}[building~"^(apartments|dormitory|residential)$"]; out count;
+way${a}[landuse=industrial]; out count;
+(nwr${a}[landuse=military]; nwr${a}[military~"^(barracks|base|office|training_area)$"];); out count;`;}
+function qSrc(lat,lng,r){const a='(around:'+r+','+lat+','+lng+')';return `[out:json][timeout:170];
+(nwr${a}[amenity=marketplace];
+ nwr${a}[shop~"^(wholesale|greengrocer|butcher|dairy|frozen_food|seafood|deli|farm|beverages|coffee|tea|spices|gas|catering_supplies|kitchen|houseware|packaging|cash_and_carry|bakery|supermarket|cheese|water|ice|pastry)$"];
+ nwr${a}[wholesale];
+ nwr${a}[craft~"^(caterer|confectionery)$"];
+ nwr${a}[office~"^(employment_agency|recruitment)$"];
+ nwr${a}[amenity~"^(college|university|school)$"][name~"hotel|hospitality|catering|culinary|food craft|IHM|bakery|chef|tourism",i];
+ nwr${a}[industrial~"^(food|bakery|dairy|brewery)$"];
+ nwr${a}[man_made=works][product];);
+out center tags 7000;`;}
+function norm(e){const lat=e.lat!=null?e.lat:(e.center&&e.center.lat);const lng=e.lon!=null?e.lon:(e.center&&e.center.lon);if(lat==null||lng==null)return null;
+  const t=e.tags||{};return {id:e.type[0]+e.id,type:e.type,oid:e.id,lat,lng,t,name:t.name||t['name:en']||'',d:hav(S.lat,S.lng,lat,lng)};}
+
+/* ================= classification ================= */
+function foodKind(t){if(t.amenity&&/^(cafe|restaurant|fast_food|food_court|ice_cream|bar|pub|biergarten)$/.test(t.amenity))return t.amenity;if(t.shop&&/^(bakery|confectionery|pastry|tea|coffee|ice_cream)$/.test(t.shop))return 'shop_'+t.shop;return null;}
+function groupsOf(t,kind){
+  const set=new Set();
+  const toks=String(t.cuisine||'').toLowerCase().split(/[;,]/).map(s=>s.trim().replace(/\s+/g,'_')).filter(Boolean);
+  for(const tok of toks)for(const g of GROUPS)if(g.tags.includes(tok))set.add(g.k);
+  if(!set.size){const nm=(t.name||'')+' '+(t['name:en']||'')+' '+(t.brand||'');for(const g of GROUPS)if(g.re&&g.re.test(nm))set.add(g.k);}
+  if(!set.size){const def={cafe:'coffee',ice_cream:'bakery',shop_ice_cream:'bakery',shop_bakery:'bakery',shop_pastry:'bakery',shop_confectionery:S.cc==='in'?'sweets':'bakery',shop_tea:'tea',shop_coffee:'coffee',bar:'bar',pub:'bar',biergarten:'bar'}[kind];if(def)set.add(def);}
+  return [...set];
+}
+function driverType(t){
+  const a=t.amenity,nm=t.name||'';
+  if(a==='university')return 'university';
+  if(a==='college')return 'college';
+  if(a==='school'||a==='prep_school')return /(coach|classes|tutorial|ias|neet|jee|iit|academy|institute)/i.test(nm)?'coaching':'school';
+  if(a==='library')return 'library';
+  if(a==='language_school'||a==='music_school'||a==='driving_school')return 'otheredu';
+  if(a==='hospital')return 'hospital';
+  if(a==='clinic'||a==='doctors')return 'clinic';
+  if(a==='cinema'||a==='theatre'||a==='arts_centre')return 'cinema';
+  if(a==='marketplace')return 'marketplace';
+  if(a==='bus_station')return 'bus_station';
+  if(a==='coworking_space'||t.office==='coworking')return 'coworking';
+  if(a==='place_of_worship')return 'worship';
+  if(a==='community_centre')return 'community';
+  if(a==='events_venue'||a==='conference_centre')return 'venue';
+  if(t.tourism){if(/^(hotel|motel)$/.test(t.tourism))return 'hotel';if(/^(guest_house|hostel)$/.test(t.tourism))return 'guesthouse';return 'attraction';}
+  if(t.shop==='mall')return 'mall';if(t.shop==='department_store')return 'dept';if(t.shop==='supermarket')return 'supermarket';
+  if(t.leisure==='fitness_centre')return 'gym';if(t.leisure==='sports_centre')return 'sports';if(t.leisure==='stadium')return 'stadium';if(t.leisure==='park'||t.leisure==='water_park')return 'park';
+  if(t.railway==='station'||t.railway==='halt'||t.public_transport==='station')return 'station';
+  if(t.aeroway==='aerodrome')return 'airport';
+  if(t.office)return 'office';
+  if(t.place)return 'place';
+  return null;
+}
+const DT_LABEL={university:'University',college:'College',school:'School',coaching:'Coaching / institute',library:'Library',otheredu:'Other education',hospital:'Hospital',clinic:'Clinic',cinema:'Cinema / theatre',marketplace:'Market',bus_station:'Bus station',coworking:'Coworking',worship:'Place of worship',community:'Community centre',venue:'Event / conference venue',hotel:'Hotel',guesthouse:'Guest house / hostel',attraction:'Attraction / museum',mall:'Mall',dept:'Department store',supermarket:'Supermarket',gym:'Gym',sports:'Sports centre',stadium:'Stadium',park:'Park',station:'Rail / metro station',airport:'Airport',office:'Office',place:'Locality'};
+const DT_W={university:10,college:6,coaching:3,school:2,library:1,otheredu:1,hospital:8,clinic:1,cinema:4,mall:8,dept:3,supermarket:2,marketplace:4,station:8,bus_station:5,airport:8,coworking:4,venue:2,hotel:2,guesthouse:1,attraction:2,worship:.7,gym:1.5,sports:1.5,stadium:3,park:.5,office:.6,community:1,place:0};
+function hoursInfo(oh){if(!oh)return null;const s=String(oh).toLowerCase();if(s.includes('24/7'))return {open:0,close:24,late:true,early:true,h24:true};
+  const re=/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/g;let m,o=99,c=0,n=0;
+  while((m=re.exec(s))){let a=+m[1]+(+m[2])/60,b=+m[3]+(+m[4])/60;if(b<=a)b+=24;o=Math.min(o,a);c=Math.max(c,b);n++;}
+  if(!n)return null;return {open:o,close:c,late:c>=23,early:o<=7.5,h24:c-o>=24};}
+const SERVICES=[
+ {k:'late',label:'Late-night (open till 11 pm+)',need:I=>Math.max(I.students,I.transit,I.health*.9,I.tourism*.7),has:f=>f.hrs?f.hrs.late:null,hook:'open till midnight'},
+ {k:'early',label:'Early breakfast (open by 7:30 am)',need:I=>Math.max(I.offices,I.transit,I.health*.8,I.fitness*.7),has:f=>f.hrs?f.hrs.early:null,hook:'breakfast from 7 am'},
+ {k:'h24',label:'24×7 service',need:I=>Math.max(I.health*.8,I.transit*.6),has:f=>f.hrs?f.hrs.h24:null,hook:'24×7 counter'},
+ {k:'wifi',label:'Wi-Fi / work-friendly seating',need:I=>Math.max(I.students,I.offices),has:f=>{const v=f.t.internet_access;if(!v)return null;return /^(wlan|yes|wifi|terminal|wired)$/i.test(v);},hook:'work-and-study friendly with Wi-Fi & charging points'},
+ {k:'outdoor',label:'Outdoor seating',need:I=>Math.max(I.tourism,I.residential*.7,I.fitness*.6),has:f=>{const v=f.t.outdoor_seating;return v?v==='yes':null;},hook:'outdoor seating'},
+ {k:'delivery',label:'Home / office delivery',need:I=>Math.max(I.residential,I.offices*.8,I.students*.7),has:f=>{const v=f.t.delivery;return v?/^(yes|only)$/.test(v):null;},hook:'delivery-first to offices & homes'},
+ {k:'veg',label:'Vegetarian-friendly / pure veg',need:I=>S.cc==='in'?Math.max(I.residential*.8,I.students*.7,I.health*.7):Math.max(I.fitness*.6,I.offices*.5),has:f=>{const v=f.t['diet:vegetarian'];return v?/^(yes|only)$/.test(v):null;},hook:'clearly marked veg / Jain options'},
+ {k:'vegan',label:'Vegan / healthy options',need:I=>Math.max(I.fitness,I.offices*.6,I.health*.6),has:f=>{const v=f.t['diet:vegan'];return v?/^(yes|only|limited)$/.test(v):null;},hook:'healthy & vegan choices'},
+ {k:'wheel',label:'Wheelchair access',need:I=>Math.max(I.health,I.tourism*.6,I.retail*.6),has:f=>{const v=f.t.wheelchair;return v?/^(yes|limited)$/.test(v):null;},hook:'step-free, wheelchair friendly'}
+];
+
+/* ================= analysis ================= */
+function analyse(main,src){
+  const area=Math.PI*S.R*S.R;
+  const els=main.elements||[];
+  const cntEls=els.filter(e=>e.type==='count');
+  const cnt={};COUNT_KEYS.forEach((k,i)=>cnt[k]=+((cntEls[i]&&cntEls[i].tags&&cntEls[i].tags.total)||0));
+  const seen=new Set(),food=[],drv=[];
+  for(const e of els){if(e.type==='count')continue;const p=norm(e);if(!p||seen.has(p.id))continue;seen.add(p.id);if(p.d>S.R+.05)continue;
+    const fk=foodKind(p.t);if(fk){p.kind=fk;p.groups=groupsOf(p.t,fk);p.hrs=hoursInfo(p.t.opening_hours);food.push(p);continue;}
+    const dt=driverType(p.t);if(dt){p.dt=dt;drv.push(p);}}
+  food.sort((a,b)=>a.d-b.d);drv.sort((a,b)=>a.d-b.d);
+  const c={};drv.forEach(p=>c[p.dt]=(c[p.dt]||0)+1);
+  if(!cnt.offices)cnt.offices=c.office||0;
+  const n=k=>c[k]||0;
+  const raw={students:25*n('university')+10*n('college')+3*n('school')+6*n('coaching')+2*n('library')+2*n('otheredu'),
+   offices:cnt.offices+15*n('coworking')+3*n('venue'),health:20*n('hospital')+3*n('clinic'),
+   tourism:6*n('hotel')+3*n('guesthouse')+5*n('attraction')+n('worship'),
+   transit:40*n('station')+20*n('bus_station')+60*n('airport')+.5*cnt.busStops,
+   retail:30*n('mall')+10*n('dept')+4*n('supermarket')+10*n('cinema')+8*n('marketplace'),
+   fitness:4*n('gym')+5*n('sports')+15*n('stadium')+n('park'),
+   residential:cnt.apartments+3*n('school')+1.5*n('worship')+1.5*n('park')+.3*cnt.busStops+2*n('place')+2*n('community'),
+   industrial:8*cnt.industrial};
+  const scale=Math.sqrt(area/78.54),I={};
+  DRIVERS.forEach(([k])=>I[k]=1-Math.exp(-(raw[k]/scale)/K[k]));
+  // cuisine groups
+  const gc={};let classified=0;
+  food.forEach(f=>{if(f.groups.length){classified++;f.groups.forEach(g=>gc[g]=(gc[g]||0)+1/f.groups.length);}});
+  const isIN=S.cc==='in';
+  const W=GROUPS.map(g=>{let s=.3;for(const d in g.a)s+=g.a[d]*(I[d]||0);return {g,w:g.base[isIN?0:1]*s};});
+  const sumW=W.reduce((s,x)=>s+x.w,0),maxW=Math.max(...W.map(x=>x.w));
+  const groups=W.map(({g,w})=>{const count=gc[g.k]||0;const actual=classified?count/classified:0;const exp=w/sumW;const gap=exp-actual;
+    return {k:g.k,label:g.label,bev:!!g.bev,n:food.filter(f=>f.groups.includes(g.k)).length,actual,exp,gap,ratio:exp?actual/exp:0,score:gap*Math.sqrt(w/maxW)};}).sort((a,b)=>b.score-a.score);
+  // services
+  const services=SERVICES.map(s=>{let rec=0,yes=0;food.forEach(f=>{const h=s.has(f);if(h!=null){rec++;if(h)yes++;}});
+    const share=rec>=8?yes/rec:null;const need=clamp(s.need(I),0,1);
+    return {k:s.k,label:s.label,hook:s.hook,rec,yes,share,need,score:need*(1-(share==null?.5:share))};}).sort((a,b)=>b.score-a.score);
+  // hourly demand
+  const curve=[];for(let h=0;h<24;h++){let v=0;DRIVERS.forEach(([d])=>v+=I[d]*PROFILE[d][h]);curve.push(v);}
+  const mx=Math.max(...curve)||1;const curveN=curve.map(v=>v/mx);
+  let o=-1,cl=-1;curveN.forEach((v,h)=>{if(v>=.4){if(o<0)o=h;cl=h;}});
+  if(o<0){o=9;cl=21;}
+  const hoursRec={open:o,close:cl+1};
+  // sourcing elements
+  const sEls=[];const s2=new Set();((src&&src.elements)||[]).forEach(e=>{const p=norm(e);if(p&&!s2.has(p.id)){s2.add(p.id);sEls.push(p);}});
+  sEls.sort((a,b)=>a.d-b.d);
+  // coverage
+  const cov={cuisine:food.filter(f=>f.t.cuisine).length,hours:food.filter(f=>f.hrs).length,named:food.filter(f=>f.name).length};
+  const ranked=Object.entries(I).sort((a,b)=>b[1]-a[1]);
+  return {area,food,drv,cnt,c,raw,I,groups,classified,services,curveN,hoursRec,sEls,cov,ranked,
+    density:food.length/area,cafes:food.filter(f=>f.kind==='cafe'||f.groups.includes('coffee')||f.groups.includes('tea')).length};
+}
+
+/* ================= plan (depends on concept choice) ================= */
+const FORMATS={
+ kiosk:{name:'Express kiosk / counter',sqft:[200,450],seats:[0,12],covers:100,size:350},
+ qsr:{name:'Quick-service café (grab-and-go + delivery)',sqft:[450,800],seats:[15,28],covers:150,size:600},
+ sit:{name:'Sit-down café',sqft:[900,1500],seats:[30,50],covers:120,size:1100}};
+function buildPlan(){
+  const A=S.A,I=A.I,isIN=S.cc==='in';
+  const P=GMAP[S.primary],Q=GMAP[S.secondary];
+  const sc={kiosk:I.students+I.transit+I.industrial,qsr:I.offices+I.health+.5*I.students,sit:I.residential+I.tourism+I.retail};
+  let fk=Object.entries(sc).sort((a,b)=>b[1]-a[1])[0][0];
+  if(S.primary==='bar'||S.primary==='continental')fk='sit';
+  const fmt=FORMATS[fk];
+  const alt=Object.entries(sc).sort((a,b)=>b[1]-a[1]).map(x=>x[0]).find(x=>x!==fk);
+  const up=(I.offices+I.tourism+I.retail)/3,down=(I.students+I.industrial+I.transit)/3;
+  const band=up-down>.12?'premium':down-up>.12?'value':'mid';
+  const T=isIN?{value:[120,220],mid:[220,400],premium:[400,750]}:{value:[6,10],mid:[10,16],premium:[16,28]};
+  const mult=.7*P.tk+.3*(Q?Q.tk:P.tk),rnd=isIN?10:1;
+  const ticket=T[band].map(v=>Math.max(rnd,Math.round(v*mult/rnd)*rnd));
+  const svc=A.services.filter(s=>s.k!=='h24'&&s.need>=.45&&(s.share==null||s.share<.5)).slice(0,3);
+  const hooks=svc.map(s=>s.hook);
+  let open=A.hoursRec.open,close=A.hoursRec.close;
+  if(svc.some(s=>s.k==='late'))close=Math.max(close,24);
+  if(svc.some(s=>s.k==='early'))open=Math.min(open,7);
+  const hrsLen=close-open;
+  const name=P.label+(Q&&Q.k!==P.k?' + '+Q.label:'');
+  // menu
+  const menu=[];P.menu.forEach(m=>menu.push([P.label].concat(m)));if(Q&&Q.k!==P.k)Q.menu.slice(0,4).forEach(m=>menu.push([Q.label].concat(m)));
+  const srcMix={F:0,Z:0,G:0,B:0};menu.forEach(m=>srcMix[m[2]]++);
+  // staff
+  const shifts=hrsLen>11?2:1;const bev=[P,Q].some(g=>g&&(g.k==='coffee'||g.k==='tea'||g.k==='healthy'));
+  const per={kiosk:{cook:1,barista:bev?1:0,helper:bev?0:1,server:0,cleaner:0},qsr:{cook:1,barista:bev?1:0,helper:1,server:1,cleaner:0},sit:{cook:2,barista:bev?1:0,helper:1,server:2,cleaner:1}}[fk];
+  const SAL=isIN?{manager:30000,cook:22000,barista:18000,helper:13000,server:14000,cleaner:12000,runner:14000}:{manager:4200,cook:3300,barista:2800,helper:2400,server:2500,cleaner:2300,runner:2400};
+  const roles=[];
+  roles.push(['Café manager / owner-operator',1,SAL.manager,'Opens, cash, vendors, hygiene log']);
+  let floor=0;const add=(k,lab,why)=>{const c=per[k]*shifts;if(c>0){floor+=c;roles.push([lab,c,SAL[k],why]);}};
+  add('cook','Cook / line chef','Hot kitchen, prep from bases');add('barista','Barista / beverage','Coffee, chai, shakes');add('helper','Kitchen helper / prep','Cutting, frying, plating');add('server','Cashier / server','Billing, orders, floor');add('cleaner','Dishwash & cleaning','Utensils, floor, washrooms');
+  if(fk==='qsr')roles.push(['Dishwash & cleaning',1,SAL.cleaner,'Utensils, floor, washrooms']);
+  const rel=Math.ceil(floor/6);if(rel)roles.push(['Weekly-off reliever (multi-skilled)',rel,SAL.helper+(isIN?2000:150),'Covers weekly offs and leave']);
+  if(A.services.find(s=>s.k==='delivery').score>.35)roles.push(['Delivery rider / runner (or use aggregators)',1,SAL.runner,'Nearby offices & bulk orders']);
+  if(fk==='kiosk'&&!per.cleaner)roles.push(['Part-time cleaner',1,Math.round(SAL.cleaner*.5),'2–3 hrs daily']);
+  const staffCost=roles.reduce((s,r)=>s+r[1]*r[2],0),staffN=roles.reduce((s,r)=>s+r[1],0);
+  const pockets=findPockets(S.primary);
+  return {P,Q,name,fk,fmt,alt:FORMATS[alt],band,ticket,hooks,svc,open,close,hrsLen,menu,srcMix,shifts,roles,staffCost,staffN,pockets,coffeeMachine:[P,Q].some(g=>g&&g.k==='coffee')};
+}
+function findPockets(gk){
+  const A=S.A,R=S.R,step=R<=2?.25:R<=3?.35:R<=5?.5:1;
+  const cosL=Math.cos(S.lat*Math.PI/180),dLat=step/111.32,dLng=step/(111.32*cosL);
+  const pts=A.drv.filter(p=>DT_W[p.dt]>0);
+  const comp=A.food;const cells=[];
+  const nSteps=Math.ceil(R/step);
+  for(let i=-nSteps;i<=nSteps;i++)for(let j=-nSteps;j<=nSteps;j++){
+    const x=j*step,y=i*step;if(Math.sqrt(x*x+y*y)>R)continue;
+    const la=S.lat+i*dLat,lo=S.lng+j*dLng;let dem=0,cp=0,same=0;
+    for(const p of pts){const d=fastD(la,lo,p.lat,p.lng,cosL);if(d<3)dem+=DT_W[p.dt]*Math.exp(-d/.7);}
+    for(const f of comp){const d=fastD(la,lo,f.lat,f.lng,cosL);if(d<2.5){const k=Math.exp(-d/.6);cp+=.15*k;if(f.groups.includes(gk)){cp+=k;if(d<1)same++;}}}
+    cells.push({la,lo,dem,cp,same,score:dem/(1+cp)});}
+  const dems=cells.map(c=>c.dem).sort((a,b)=>a-b);const floor=dems[Math.floor(dems.length*.3)]||0;
+  const mxs=Math.max(...cells.map(c=>c.score))||1;cells.forEach(c=>{c.n=c.dem<floor?0:c.score/mxs;});
+  const sorted=cells.filter(c=>c.n>0).sort((a,b)=>b.n-a.n);const pk=[];const minSep=Math.max(1.2,R/4);
+  for(const c of sorted){if(pk.every(p=>fastD(p.la,p.lo,c.la,c.lo,cosL)>=minSep))pk.push(c);if(pk.length>=3)break;}
+  pk.forEach(p=>{p.anchors=pts.filter(x=>x.name&&DT_W[x.dt]>=2).map(x=>({x,d:fastD(p.la,p.lo,x.lat,x.lng,cosL)})).filter(o=>o.d<1.2).sort((a,b)=>(DT_W[b.x.dt]/(b.d+.3))-(DT_W[a.x.dt]/(a.d+.3))).slice(0,4);
+    p.food1=comp.filter(f=>fastD(p.la,p.lo,f.lat,f.lng,cosL)<1).length;p.distC=hav(S.lat,S.lng,p.la,p.lo);});
+  return {cells,pockets:pk,step,dLat,dLng};
+}
+
+/* ================= sourcing & staffing ================= */
+const CATS=[
+ {k:'veg',label:'Fresh vegetables & fruits',m:t=>t.amenity==='marketplace'||t.shop==='greengrocer'||t.shop==='farm'||/fruit|vegetable|produce/i.test(t.wholesale||''),q:['wholesale vegetable market','fruit and vegetable wholesaler'],tip:'Buy daily or alternate days; take weekly price lists from 2 vendors; early-morning mandi rates are lowest.'},
+ {k:'dairy',label:'Dairy — milk, paneer, curd, butter, cream',m:t=>/^(dairy|cheese)$/.test(t.shop||'')||/dairy|milk/i.test((t.wholesale||'')+(t.industrial||'')+(t.product||'')),q:['dairy wholesale supplier','paneer supplier wholesale'],tip:'Daily morning drop contract; check supplier food licence; keep a 1-day buffer in the chiller.'},
+ {k:'meat',label:'Meat, poultry, eggs & fish',m:t=>/^(butcher|seafood)$/.test(t.shop||'')||/meat|poultry|egg|fish/i.test(t.wholesale||''),q:['poultry wholesale supplier','egg wholesale supplier'],tip:'Licensed sources only; fresh daily, or frozen packs for portion consistency.'},
+ {k:'bread',label:'Bread, buns, pav & bakery bases',m:t=>/^(bakery|pastry)$/.test(t.shop||'')||t.industrial==='bakery'||t.craft==='confectionery',q:['bakery wholesale bread pav supplier'],tip:'Standing daily order; fix bun/bread sizes for burgers and sandwiches.'},
+ {k:'grocery',label:'Bulk groceries — flour, rice, oil, spices, sugar',m:t=>(t.shop==='wholesale'&&!t.wholesale)||/^(cash_and_carry|supermarket|spices)$/.test(t.shop||'')||/grocer|food|spice/i.test(t.wholesale||''),q:['cash and carry wholesale','wholesale grocery market'],tip:'Monthly bulk buy; compare cash-and-carry vs local wholesaler; keep 2-week stock.'},
+ {k:'frozen',label:'Frozen foods — fries, patties, momos, parathas, nuggets, veg',m:t=>t.shop==='frozen_food'||/frozen/i.test((t.wholesale||'')+' '+(t.name||'')),q:['frozen food distributor','frozen snacks wholesale supplier'],tip:'Needs a deep freezer at −18 °C; ask for HoReCa (hotel/restaurant) price and a weekly drop.'},
+ {k:'gravy',label:'Ready gravies, sauces & bases (makhani, onion-tomato, white/pizza sauce, schezwan, marinades)',m:t=>(t.man_made==='works'&&/sauce|gravy|food|spice|masala/i.test(t.product||''))||t.industrial==='food',q:['ready gravy supplier for restaurants','HoReCa sauces distributor','base gravy manufacturer'],tip:'Ready bases cut chef dependency and waste. Trial 3 brands blind. Or cook bases in batches in a central kitchen and freeze in 1 kg packs.'},
+ {k:'coffee',label:'Coffee beans, tea & syrups',m:t=>/^(coffee|tea)$/.test(t.shop||'')||/coffee|tea/i.test(t.wholesale||''),q:['coffee roaster wholesale','tea wholesale supplier','coffee syrup distributor'],tip:'Many roasters lend an espresso machine against a monthly bean commitment — ask.'},
+ {k:'bev',label:'Beverages, water & ice',m:t=>/^(beverages|water|ice)$/.test(t.shop||'')||/beverage|drink|water/i.test(t.wholesale||''),q:['beverage distributor','packaged drinking water supplier','ice supplier'],tip:'Soft-drink distributors often place a free visi-cooler against volume.'},
+ {k:'pack',label:'Packaging & disposables',m:t=>t.shop==='packaging'||/packag|disposable|plastic|paper/i.test(t.wholesale||''),q:['food packaging wholesale','disposable food containers wholesale'],tip:'Check local single-use plastic rules; branded paper bags help delivery visibility.'},
+ {k:'gas',label:'Commercial LPG / fuel',m:t=>t.shop==='gas',q:['commercial LPG gas distributor'],tip:'Commercial cylinders need a separate connection; plan in-use + standby cylinders.'},
+ {k:'equip',label:'Kitchen equipment, utensils & smallwares',m:t=>/^(catering_supplies|kitchen|houseware)$/.test(t.shop||''),q:['commercial kitchen equipment supplier','restaurant utensils wholesale'],tip:'Refurbished is fine for big-ticket items; take an annual maintenance contract (AMC) for fridges and the coffee machine.'},
+ {k:'hyg',label:'Cleaning, hygiene & pest control',m:()=>false,q:['pest control service commercial','housekeeping supplies wholesale'],tip:'A monthly pest-control contract and logbook is expected during food-safety inspections.'}
+];
+function sourcing(){const L=S.A.sEls;return CATS.map(c=>({c,items:L.filter(p=>c.m(p.t)).slice(0,5)}));}
+function staffing(){
+  const L=S.A.sEls;const ag=L.filter(p=>/^(employment_agency|recruitment)$/.test(p.t.office||''));
+  const hm=/hotel|hospitality|catering|culinary|food craft|IHM|bakery|chef|tourism/i;
+  const col=L.filter(p=>/^(college|university|school)$/.test(p.t.amenity||'')&&hm.test(p.name)).concat(S.A.drv.filter(p=>/^(college|university)$/.test(p.dt)&&hm.test(p.name)));
+  const seen=new Set();const cols=col.filter(p=>!seen.has(p.id)&&seen.add(p.id)).sort((a,b)=>a.d-b.d);
+  return {ag:ag.slice(0,8),cols:cols.slice(0,8)};
+}
+
+/* ================= map ================= */
+function initMap(){
+  if(!window.L){$('#map').innerHTML='<div class="note" style="margin:10px">Map library could not load (no internet to cdnjs). The analysis still works.</div>';return;}
+  let c=[22.6,79.0],z=5;try{const s=JSON.parse(localStorage.getItem('gcp_last')||'null');if(s&&s.lat){c=[s.lat,s.lng];z=13;}}catch(e){}
+  S.map=L.map('map',{preferCanvas:true}).setView(c,z);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(S.map);
+  S.map.on('click',e=>{S.lat=e.latlng.lat;S.lng=e.latlng.lng;$('#loc').value=S.lat.toFixed(6)+', '+S.lng.toFixed(6);pin();});
+}
+function pin(){if(!S.map)return;if(S.lay.pin)S.map.removeLayer(S.lay.pin);if(S.lay.circ)S.map.removeLayer(S.lay.circ);
+  S.lay.pin=L.marker([S.lat,S.lng],{draggable:true}).addTo(S.map).bindTooltip('Planned café');
+  S.lay.pin.on('dragend',e=>{const p=e.target.getLatLng();S.lat=p.lat;S.lng=p.lng;$('#loc').value=S.lat.toFixed(6)+', '+S.lng.toFixed(6);pin();});
+  S.lay.circ=L.circle([S.lat,S.lng],{radius:(+$('#radius').value)*1000,color:'#7a3e12',weight:1,fill:false,dashArray:'4 4'}).addTo(S.map);}
+function popup(p,extra){return '<b>'+esc(p.name||'(no name)')+'</b><br>'+esc(extra||'')+'<br>'+p.d.toFixed(2)+' km away<br><a href="'+dirLink(p.lat,p.lng)+'" target="_blank" rel="noopener">Directions</a> · <a href="'+osmLink(p)+'" target="_blank" rel="noopener">OSM</a>';}
+function drawMap(){
+  if(!S.map)return;const A=S.A;
+  ['food','drv','sup','staff','heat','pk'].forEach(k=>{if(S.lay[k]){S.map.removeLayer(S.lay[k]);}});
+  if(S.lay.ctl){S.map.removeControl(S.lay.ctl);}
+  S.lay.food=L.layerGroup(A.food.map(f=>L.circleMarker([f.lat,f.lng],{radius:4,color:'#b3261e',weight:1,fillOpacity:.7}).bindPopup(popup(f,(f.kind.replace('shop_','')+' · '+f.groups.map(g=>GMAP[g].label).join(', ')+(f.t.opening_hours?' · '+f.t.opening_hours:'')))))).addTo(S.map);
+  S.lay.drv=L.layerGroup(A.drv.filter(p=>p.dt!=='place'&&p.dt!=='office').map(p=>L.circleMarker([p.lat,p.lng],{radius:p.dt==='university'||p.dt==='college'||p.dt==='hospital'||p.dt==='mall'||p.dt==='station'?6:3,color:'#1f5fa8',weight:1,fillOpacity:.5}).bindPopup(popup(p,DT_LABEL[p.dt])))).addTo(S.map);
+  const st=staffing();const supIds=new Set(st.ag.concat(st.cols).map(p=>p.id));
+  S.lay.sup=L.layerGroup(A.sEls.filter(p=>!supIds.has(p.id)).map(p=>L.circleMarker([p.lat,p.lng],{radius:3,color:'#1f7a4d',weight:1,fillOpacity:.6}).bindPopup(popup(p,'Supplier: '+(p.t.shop||p.t.amenity||p.t.wholesale||p.t.craft||p.t.industrial||p.t.product||''))))).addTo(S.map);
+  S.lay.staff=L.layerGroup(st.ag.concat(st.cols).map(p=>L.circleMarker([p.lat,p.lng],{radius:6,color:'#6b3fa0',weight:2,fillOpacity:.6}).bindPopup(popup(p,'Staffing / hospitality training')))).addTo(S.map);
+  drawHeat();
+  S.lay.ctl=L.control.layers(null,{'Food outlets':S.lay.food,'Demand drivers':S.lay.drv,'Suppliers':S.lay.sup,'Staffing':S.lay.staff,'Best micro-locations':S.lay.heat},{collapsed:true}).addTo(S.map);
+  S.map.fitBounds(S.lay.circ.getBounds(),{padding:[10,10]});
+}
+function drawHeat(){
+  if(!S.map)return;if(S.lay.heat)S.map.removeLayer(S.lay.heat);if(S.lay.pk)S.map.removeLayer(S.lay.pk);
+  const H=S.P.pockets;const rects=H.cells.filter(c=>c.n>=.45).map(c=>L.rectangle([[c.la-H.dLat/2,c.lo-H.dLng/2],[c.la+H.dLat/2,c.lo+H.dLng/2]],{weight:0,fillColor:c.n>.8?'#1f7a4d':c.n>.6?'#5aa66f':'#c9a227',fillOpacity:.32}).bindTooltip('Opportunity '+Math.round(c.n*100)+'/100'));
+  S.lay.heat=L.layerGroup(rects).addTo(S.map);
+  S.lay.pk=L.layerGroup(H.pockets.map((p,i)=>L.marker([p.la,p.lo],{icon:L.divIcon({className:'',html:'<div style="background:#1f7a4d;color:#fff;border-radius:50%;width:24px;height:24px;line-height:24px;text-align:center;font-weight:700;border:2px solid #fff;box-shadow:0 1px 3px #0006">'+(i+1)+'</div>',iconSize:[24,24],iconAnchor:[12,12]})}).bindTooltip('Pocket '+(i+1)))).addTo(S.map);
+  if(S.lay.ctl){S.map.removeControl(S.lay.ctl);S.lay.ctl=L.control.layers(null,{'Food outlets':S.lay.food,'Demand drivers':S.lay.drv,'Suppliers':S.lay.sup,'Staffing':S.lay.staff,'Best micro-locations':S.lay.heat},{collapsed:true}).addTo(S.map);}
+}
+
+/* ================= renderers ================= */
+const TABS=[['ov','Overview'],['comp','Competitors'],['gap','Gaps'],['plan','Concept & menu'],['loc','Best spots'],['src','Sourcing'],['staff','Staff'],['money','Money'],['rules','Licences & risks']];
+function barHTML(v,max,col){return '<div class="bar"><i style="width:'+clamp(v/(max||1)*100,0,100)+'%;background:'+(col||'#b8641f')+'"></i></div>';}
+function lvl(v){return v>=.66?'<span class="good">High</span>':v>=.4?'<span class="warn">Medium</span>':'<span>Low</span>';}
+function rOverview(){
+  const A=S.A,P=S.P,c=A.c;
+  const top=A.ranked.slice(0,3).map(([k,v])=>DRIVERS.find(d=>d[0]===k)[1]+' ('+Math.round(v*100)+')').join(', ');
+  const kp=[[A.food.length,'food outlets mapped'],[A.cafes,'cafés / tea / coffee'],[A.density.toFixed(1),'outlets per km²'],[(c.university||0)+(c.college||0),'universities + colleges'],[(c.school||0)+(c.coaching||0),'schools + coaching'],[A.cnt.offices,'offices'],[(c.hospital||0),'hospitals'],[(c.mall||0)+(c.cinema||0),'malls + cinemas'],[(c.station||0)+(c.bus_station||0),'rail/metro/bus stations'],[(c.hotel||0)+(c.guesthouse||0),'hotels + guest houses']];
+  let h='<h2>'+esc(S.place.area?S.place.area+', ':'')+esc(S.place.city||'Selected location')+' — '+S.R+' km scan</h2>';
+  h+='<div class="hint">'+esc(S.place.name||(S.lat.toFixed(5)+', '+S.lng.toFixed(5)))+'</div>';
+  h+='<div class="concept" style="margin:10px 0"><div class="hint">Recommended concept</div><div class="big">'+esc(P.name)+'</div>'+
+   '<div>'+esc(P.fmt.name)+' · '+P.fmt.sqft[0]+'–'+P.fmt.sqft[1]+' sq ft · '+(P.fmt.seats[1]?P.fmt.seats[0]+'–'+P.fmt.seats[1]+' seats':'standing/takeaway')+' · '+P.band+' pricing ('+money(P.ticket[0])+'–'+money(P.ticket[1])+' per bill) · '+fmtH(P.open)+'–'+fmtH(P.close)+'</div>'+
+   (P.hooks.length?'<div style="margin-top:6px">Edge over competitors: <b>'+esc(P.hooks.join(' · '))+'</b></div>':'')+'</div>';
+  h+='<div class="kpis">'+kp.map(k=>'<div class="kpi"><b>'+k[0]+'</b><span>'+k[1]+'</span></div>').join('')+'</div>';
+  h+='<h3>Who will come — demand drivers (0–100)</h3><table>'+A.ranked.map(([k,v])=>'<tr><td style="width:45%">'+DRIVERS.find(d=>d[0]===k)[1]+'</td><td style="width:40%">'+barHTML(v,1,'#1f5fa8')+'</td><td>'+Math.round(v*100)+'</td></tr>').join('')+'</table>';
+  h+='<div class="hint">Strongest: '+esc(top)+'. Scores grow with the number and size of colleges, offices, hospitals, stations, malls, hotels, gyms and homes found.</div>';
+  const big=A.drv.filter(p=>p.name&&/^(university|college|hospital|mall|station|airport|stadium|coworking)$/.test(p.dt)).slice(0,12);
+  if(big.length)h+='<h3>Key footfall anchors nearby</h3><table><tr><th>Name</th><th>Type</th><th>km</th></tr>'+big.map(p=>'<tr><td>'+esc(p.name)+'</td><td>'+DT_LABEL[p.dt]+'</td><td>'+p.d.toFixed(1)+'</td></tr>').join('')+'</table>';
+  const cv=A.food.length?A.cov:null;
+  h+='<h3>Data quality</h3><div class="note">'+(A.food.length?'Cuisine recorded for '+pct(cv.cuisine/A.food.length)+' of outlets, opening hours for '+pct(cv.hours/A.food.length)+'. '+A.classified+' of '+A.food.length+' outlets could be classified by cuisine (from tags or names). ':'No food outlets are mapped here. ')+
+   'OpenStreetMap is community-mapped: big cities are well covered, small towns often miss many shops. Treat counts as a minimum and confirm with a walk-around (see the field checklist under "Licences & risks").'+(S.srcErr?'<br><b>Supplier scan failed:</b> '+esc(S.srcErr)+' — re-run later for sourcing lists.':'')+'</div>';
+  return h;
+}
+function rComp(){
+  const A=S.A;let h='<h2>Competitors ('+A.food.length+' outlets within '+S.R+' km)</h2>';
+  const kinds={};A.food.forEach(f=>{const k=f.kind.replace('shop_','shop: ');kinds[k]=(kinds[k]||0)+1;});
+  h+='<div>'+Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<span class="tag">'+esc(k.replace('_',' '))+': '+v+'</span>').join('')+'</div>';
+  h+='<h3>Cuisine mix</h3><div class="tw"><table><tr><th>Type</th><th>Outlets</th><th>Share</th></tr>'+A.groups.filter(g=>g.n>0).sort((a,b)=>b.n-a.n).map(g=>'<tr><td>'+esc(g.label)+'</td><td>'+g.n+'</td><td style="min-width:120px">'+barHTML(g.actual,Math.max(...A.groups.map(x=>x.actual)))+'</td></tr>').join('')+'</table></div>';
+  const in1=A.food.filter(f=>f.d<=1).length;
+  h+='<div class="hint">'+in1+' outlets are within 1 km of your pin. Nearest 3: '+A.food.slice(0,3).map(f=>esc(f.name||f.kind)+' ('+f.d.toFixed(2)+' km)').join(', ')+'</div>';
+  h+='<h3>Outlet list</h3><div class="row"><div><select id="cf"><option value="">All types</option>'+GROUPS.map(g=>'<option value="'+g.k+'">'+esc(g.label)+'</option>').join('')+'</select></div><div><input type="text" id="cs" placeholder="Search name"></div></div><div class="tw" id="clist"></div>';
+  return h;
+}
+function compList(){
+  const f=$('#cf')?$('#cf').value:'',s=$('#cs')?$('#cs').value.toLowerCase():'';
+  const L=S.A.food.filter(x=>(!f||x.groups.includes(f))&&(!s||(x.name||'').toLowerCase().includes(s)));
+  return '<table><tr><th>Name</th><th>Type</th><th>Hours</th><th>km</th></tr>'+L.slice(0,250).map(x=>'<tr><td><a href="'+dirLink(x.lat,x.lng)+'" target="_blank" rel="noopener">'+esc(x.name||'(no name)')+'</a></td><td>'+esc(x.groups.map(g=>GMAP[g].label).join(', ')||x.kind.replace('shop_',''))+'</td><td>'+esc(x.t.opening_hours||'')+'</td><td>'+x.d.toFixed(2)+'</td></tr>').join('')+'</table>'+(L.length>250?'<div class="hint">Showing 250 of '+L.length+'. Download the CSV for all.</div>':'');
+}
+function rGap(){
+  const A=S.A;let h='<h2>Gaps — what the area needs vs what exists</h2>';
+  h+='<div class="hint">"Expected" share comes from who lives, studies, works and travels here. "Actual" is the share of mapped outlets. Positive gap = under-served.</div>';
+  const mx=Math.max(...A.groups.map(g=>Math.max(g.exp,g.actual)));
+  h+='<div class="tw"><table><tr><th>Food type</th><th>Expected</th><th>Actual</th><th>Gap</th><th>Verdict</th></tr>'+A.groups.map(g=>{
+    const v=g.gap>.02?(g.n===0?'<span class="good">Open field — nobody does this</span>':'<span class="good">Under-served</span>'):g.gap<-.03?'<span class="bad">Crowded</span>':'<span>Balanced</span>';
+    return '<tr><td>'+esc(g.label)+'</td><td style="min-width:90px">'+barHTML(g.exp,mx,'#1f5fa8')+pct(g.exp)+'</td><td style="min-width:90px">'+barHTML(g.actual,mx)+pct(g.actual)+' ('+g.n+')</td><td>'+(g.gap>0?'+':'')+Math.round(g.gap*100)+' pts</td><td>'+v+'</td></tr>';}).join('')+'</table></div>';
+  if(A.classified<10)h+='<div class="note">Only '+A.classified+' outlets could be classified, so the gap table is a weak signal here. Count competitors by type on the ground.</div>';
+  h+='<h3>Service gaps</h3><div class="tw"><table><tr><th>Service</th><th>Area demand</th><th>Competitors offering it</th><th>Opportunity</th></tr>'+A.services.map(s=>'<tr><td>'+esc(s.label)+'</td><td>'+lvl(s.need)+'</td><td>'+(s.share==null?'<span class="hint">not enough data ('+s.rec+' tagged) — check on ground</span>':pct(s.share)+' of '+s.rec+' tagged')+'</td><td>'+(s.score>=.45?'<b class="good">Strong</b>':s.score>=.3?'<span class="warn">Worth adding</span>':'—')+'</td></tr>').join('')+'</table></div>';
+  return h;
+}
+function hourSVG(c,open,close){
+  const W=480,H=120,bw=W/24;let s='<svg viewBox="0 0 '+W+' '+(H+18)+'" width="100%" role="img" aria-label="Expected footfall by hour">';
+  c.forEach((v,h)=>{const inn=(h>=open&&h<close)||(close>24&&h<close-24);const bh=v*H;s+='<rect x="'+(h*bw+1)+'" y="'+(H-bh)+'" width="'+(bw-2)+'" height="'+bh+'" fill="'+(inn?'#b8641f':'#d9d3c8')+'" rx="2"><title>'+fmtH(h)+' — '+Math.round(v*100)+'%</title></rect>';if(h%3===0)s+='<text x="'+(h*bw+bw/2)+'" y="'+(H+13)+'" text-anchor="middle">'+h+'</text>';});
+  return s+'</svg>';
+}
+function rPlan(){
+  const A=S.A,P=S.P;let h='<h2>Concept, format & menu</h2>';
+  h+='<div class="row"><div><label>Main food type</label><select id="selP">'+A.groups.map(g=>'<option value="'+g.k+'"'+(g.k===S.primary?' selected':'')+'>'+esc(g.label)+(g.gap>0?' (gap +'+Math.round(g.gap*100)+')':'')+'</option>').join('')+'</select></div><div><label>Second line</label><select id="selQ">'+A.groups.map(g=>'<option value="'+g.k+'"'+(g.k===S.secondary?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select></div></div>';
+  h+='<div class="concept" style="margin-top:10px"><div class="big">'+esc(P.name)+'</div><ul>'+
+   '<li><b>Format:</b> '+esc(P.fmt.name)+' — '+P.fmt.sqft[0]+'–'+P.fmt.sqft[1]+' sq ft, '+(P.fmt.seats[1]?P.fmt.seats[0]+'–'+P.fmt.seats[1]+' seats':'takeaway / a few stools')+'. Alternative: '+esc(P.alt.name)+'.</li>'+
+   '<li><b>Pricing:</b> '+P.band+' — average bill '+money(P.ticket[0])+'–'+money(P.ticket[1])+' per person.</li>'+
+   '<li><b>Hours:</b> '+fmtH(P.open)+' to '+fmtH(P.close)+' ('+P.hrsLen+' h, '+P.shifts+' shift'+(P.shifts>1?'s':'')+').</li>'+
+   (P.hooks.length?'<li><b>Stand-out features:</b> '+esc(P.hooks.join('; '))+'.</li>':'')+
+   '<li><b>Why:</b> '+esc(GMAP[S.primary].label)+' has an expected share of '+pct(A.groups.find(g=>g.k===S.primary).exp)+' but only '+pct(A.groups.find(g=>g.k===S.primary).actual)+' of outlets offer it; top customer groups are '+A.ranked.slice(0,2).map(([k])=>DRIVERS.find(d=>d[0]===k)[1].toLowerCase()).join(' and ')+'.</li>'+
+   (S.primary==='bar'?'<li class="bad">A bar needs a liquor licence — slow and expensive; plan 3–6 months.</li>':'')+'</ul></div>';
+  h+='<h3>Expected footfall by hour (orange = recommended opening hours)</h3>'+hourSVG(A.curveN,P.open,P.close);
+  h+='<h3>Starter menu & how each item is made</h3><div class="hint">Keep 12–18 items at launch. <span class="tag tF">Fresh / in-house</span><span class="tag tZ">Frozen</span><span class="tag tG">Ready gravy / sauce</span><span class="tag tB">Bought-in ready</span></div>';
+  h+='<div class="tw"><table><tr><th>Line</th><th>Item</th><th>Source</th><th>How</th></tr>'+P.menu.map(m=>'<tr><td>'+esc(m[0])+'</td><td>'+esc(m[1])+'</td><td><span class="tag t'+m[2]+'">'+SRC[m[2]]+'</span></td><td>'+esc(m[3])+'</td></tr>').join('')+'</table></div>';
+  const tot=P.menu.length;h+='<div class="note" style="margin-top:8px"><b>Prep strategy:</b> '+Math.round((P.srcMix.Z+P.srcMix.G+P.srcMix.B)/tot*100)+'% of the menu runs on frozen, ready-base or bought-in items. '+
+   'That means one trained cook per shift can run the kitchen, quality stays the same every day and waste is low. Make fresh only what customers can taste (beverages, chutneys, salads, final tempering). Once you pass about 150 covers a day, compare buying ready gravies with cooking your own bases in a central kitchen.</div>';
+  return h;
+}
+function rLoc(){
+  const P=S.P,H=P.pockets;let h='<h2>Best spots to rent inside your '+S.R+' km circle</h2><div class="hint">Each cell is scored by nearby footfall anchors (colleges, offices, hospitals, stations, malls…) divided by competition from outlets of the same type (plus a small weight for all food). The green numbered markers on the map are the top pockets.</div>';
+  if(!H.pockets.length)return h+'<div class="note">Not enough mapped demand points to rank pockets. Use the pin location and validate on foot.</div>';
+  h+='<div class="cols">'+H.pockets.map((p,i)=>'<div class="mini"><h4>Pocket '+(i+1)+' — score '+Math.round(p.n*100)+'/100</h4><div class="hint">'+p.la.toFixed(5)+', '+p.lo.toFixed(5)+' · '+p.distC.toFixed(1)+' km from pin</div><ul>'+
+   p.anchors.map(o=>'<li>'+esc(o.x.name)+' <span class="hint">('+DT_LABEL[o.x.dt]+', '+o.d.toFixed(1)+' km)</span></li>').join('')+'</ul>'+
+   '<div>'+p.same+' same-type outlet(s) and '+p.food1+' food outlets within 1 km.</div><div class="links"><a href="https://www.google.com/maps/search/'+encodeURIComponent('commercial shop for rent')+'/@'+p.la.toFixed(5)+','+p.lo.toFixed(5)+',16z" target="_blank" rel="noopener">Shops for rent here</a><a href="https://www.google.com/maps/@'+p.la.toFixed(5)+','+p.lo.toFixed(5)+',17z" target="_blank" rel="noopener">Open in Google Maps</a></div></div>').join('')+'</div>';
+  h+='<h3>What to check at each pocket</h3><ul><li>Count passers-by for 15 minutes at your peak hours (from the hourly chart) — 3 days, including a weekend.</li><li>Ground floor, visible frontage, 2-wheeler parking, a water and drain point, enough electricity load (at least 10–15 kW for a full kitchen).</li><li>Rent should stay below about 12–15% of the monthly sales you expect.</li><li>Check that commercial use is allowed for the property, and any society or residents\' rules.</li></ul>';
+  return h;
+}
+function rSrc(){
+  let h='<h2>Raw-material sourcing plan</h2><div class="hint">Places found within '+Math.max(S.R,15)+' km, nearest first. Many suppliers are not on OpenStreetMap, so each section also has search links.</div><div class="cols">';
+  sourcing().forEach(({c,items})=>{h+='<div class="mini"><h4>'+esc(c.label)+'</h4>'+(items.length?'<ul>'+items.map(p=>'<li><a href="'+dirLink(p.lat,p.lng)+'" target="_blank" rel="noopener">'+esc(p.name||(p.t.shop||p.t.amenity||'unnamed'))+'</a> <span class="hint">'+p.d.toFixed(1)+' km'+(p.t.phone?' · '+esc(p.t.phone):'')+'</span></li>').join('')+'</ul>':'<div class="hint">None mapped nearby.</div>')+
+   '<div style="font-size:13px;margin:6px 0">'+esc(c.tip)+'</div>'+c.q.map(searchLinks).join('<br>')+'</div>';});
+  h+='</div><h3>Buying rhythm</h3><div class="tw"><table><tr><th>Item</th><th>How often</th><th>Storage</th></tr>'+
+   [['Vegetables, fruit, herbs','Daily / alternate day','Chiller 2–5 °C, FIFO crates'],['Milk, paneer, curd, cream','Daily morning drop','Chiller 2–5 °C'],['Bread, buns, pav','Daily','Dry rack, covered'],['Meat, poultry, eggs','Daily, or frozen weekly','Separate chiller / freezer'],['Frozen snacks, parathas, fries','Weekly','Deep freezer −18 °C'],['Ready gravies & sauces','Weekly','Chiller once opened; freezer for bulk'],['Dry grocery, oil, spices','Monthly bulk + weekly top-up','Dry store, off the floor'],['Coffee beans','Every 2 weeks (keep fresh)','Air-tight, away from heat'],['Packaging, cleaning','Monthly','Dry store, away from food'],['LPG','As used, always 1 standby','Ventilated, outside the kitchen']].map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>').join('')+'</table></div>';
+  return h;
+}
+function rStaff(){
+  const P=S.P,st=staffing();let h='<h2>Staff plan</h2>';
+  h+='<div class="tw"><table><tr><th>Role</th><th>Count</th><th>Monthly pay each</th><th>Job</th></tr>'+P.roles.map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+r[1]+'</td><td>'+money(r[2])+'</td><td>'+esc(r[3])+'</td></tr>').join('')+'<tr><th>Total</th><th>'+P.staffN+'</th><th>'+money(P.staffCost)+' / month</th><th></th></tr></table></div>';
+  const mid=P.open+Math.round(P.hrsLen/2);
+  h+='<div class="hint">'+(P.shifts>1?'Shift A '+fmtH(P.open)+'–'+fmtH(Math.min(P.open+9,P.close))+', Shift B '+fmtH(Math.max(P.close-9,P.open))+'–'+fmtH(P.close)+' — the overlap covers the '+fmtH(mid)+' rush.':'Single shift '+fmtH(P.open)+'–'+fmtH(P.close)+'.')+' Pay figures are typical starting points — edit them in Money.</div>';
+  h+='<h3>Staffing agencies found</h3>'+(st.ag.length?'<ul>'+st.ag.map(p=>'<li><a href="'+dirLink(p.lat,p.lng)+'" target="_blank" rel="noopener">'+esc(p.name||'Employment agency')+'</a> <span class="hint">'+p.d.toFixed(1)+' km'+(p.t.phone?' · '+esc(p.t.phone):'')+'</span></li>').join('')+'</ul>':'<div class="hint">None mapped — use the searches below.</div>');
+  h+='<h3>Hotel-management & catering institutes (trainees / interns)</h3>'+(st.cols.length?'<ul>'+st.cols.map(p=>'<li>'+esc(p.name)+' <span class="hint">'+p.d.toFixed(1)+' km</span></li>').join('')+'</ul>':'<div class="hint">None mapped nearby.</div>');
+  h+='<h3>Find more</h3>'+['hospitality staffing agency','restaurant manpower supply','hotel management institute','housekeeping manpower services','cafe jobs'].map(searchLinks).join('<br>');
+  h+='<h3>Hiring & training notes</h3><ul><li>Hire the cook and barista 3 weeks before opening; run 10 days of trial cooking against your recipe cards.</li><li>'+(S.cc==='in'?'At least one person should hold the FSSAI FoSTaC (Food Safety Supervisor) certificate.':'At least one person should hold a recognised food-safety supervisor certificate.')+'</li><li>Write a recipe card (grams, steps, photo) for every item, so frozen and ready-base items taste the same on every shift.</li><li>Keep a daily hygiene checklist: fridge temperatures, cleaning, pest log, staff health.</li><li>Pay a small incentive linked to monthly sales and Google review rating — it cuts staff turnover.</li></ul>';
+  return h;
+}
+const MF=[
+ ['covers','Customers (bills) per day',null],['ticket','Average bill',null],['days','Open days per month',30],['sqft','Area (sq ft)',null],['rent','Rent per sq ft per month',null],
+ ['food','Food cost % of sales',32],['pack','Packaging %',4],['delShare','Delivery share of sales %',25],['comm','Delivery-app commission %',25],['mkt','Marketing %',3],['misc','Misc (repairs, wastage) %',3],
+ ['staff','Staff cost per month',null],['util','Electricity, water, gas, internet per month',null],
+ ['fit','Fit-out per sq ft',null],['equip','Kitchen equipment',null],['coffee','Coffee machine + grinder (0 if none)',null],['dep','Rent deposit (months)',6],['lic','Licences, setup, POS',null],['launch','Opening stock + launch marketing',null],['wc','Working capital buffer',null]];
+function mDefaults(){
+  const P=S.P,isIN=S.cc==='in',fk=P.fk;
+  const d={covers:P.fmt.covers,ticket:Math.round((P.ticket[0]+P.ticket[1])/2),sqft:P.fmt.size,staff:P.staffCost};
+  if(isIN)Object.assign(d,{rent:120,util:{kiosk:25000,qsr:40000,sit:70000}[fk],fit:{kiosk:1500,qsr:1600,sit:1800}[fk],equip:{kiosk:400000,qsr:700000,sit:1000000}[fk],coffee:P.coffeeMachine?350000:0,lic:150000,launch:200000,wc:300000});
+  else Object.assign(d,{rent:3,util:{kiosk:1200,qsr:2000,sit:3500}[fk],fit:{kiosk:120,qsr:140,sit:160}[fk],equip:{kiosk:30000,qsr:55000,sit:90000}[fk],coffee:P.coffeeMachine?18000:0,lic:6000,launch:8000,wc:15000});
+  MF.forEach(f=>{if(d[f[0]]==null)d[f[0]]=f[2];});return d;
+}
+function mCalc(v){
+  const rev=v.covers*v.ticket*v.days,rent=v.sqft*v.rent;
+  const varPct=(v.food+v.pack+v.delShare*v.comm/100+v.mkt+v.misc)/100;
+  const varC=rev*varPct,fixed=rent+v.staff+v.util,ebitda=rev-varC-fixed;
+  const capex=v.sqft*v.fit+v.equip+v.coffee+v.dep*rent+v.lic+v.launch+v.wc;
+  const contrib=v.ticket*(1-varPct);const be=contrib>0?fixed/(contrib*v.days):Infinity;
+  return {rev,rent,varC,fixed,ebitda,margin:rev?ebitda/rev:0,capex,payback:ebitda>0?capex/ebitda:Infinity,be,rentPct:rev?rent/rev:0};
+}
+function rMoney(){
+  const d=S.mv||(S.mv=mDefaults());
+  let h='<h2>Money — investment & monthly profit</h2><div class="note">These default values are rough planning figures for this format'+(S.cc==='in'?' in India':' (shown in USD — change them to local rates)')+'. Overwrite any box with real quotes; results update instantly. Sales are taken excluding GST/sales tax. The first months usually run at 50–70% of the steady customer count — keep that in the working-capital buffer.</div><div class="money" id="mIn" style="margin-top:10px">'+
+   MF.map(f=>'<div><label for="m_'+f[0]+'">'+esc(f[1])+'</label><input type="number" id="m_'+f[0]+'" data-k="'+f[0]+'" value="'+d[f[0]]+'" min="0" step="any"></div>').join('')+'</div><div id="mOut" style="margin-top:12px"></div>';
+  return h;
+}
+function mOutHTML(){
+  const r=mCalc(S.mv);const pb=isFinite(r.payback)?r.payback.toFixed(1)+' months':'not reached';
+  return '<div class="kpis">'+[[money(r.capex),'total investment'],[money(r.rev),'sales / month'],[money(r.ebitda),'operating profit / month'],[pct(r.margin),'profit margin'],[pb,'payback'],[isFinite(r.be)?Math.ceil(r.be):'–','break-even bills / day']].map(k=>'<div class="kpi"><b>'+k[0]+'</b><span>'+k[1]+'</span></div>').join('')+'</div>'+
+   '<div class="tw"><table style="margin-top:10px"><tr><th>Monthly</th><th>Amount</th></tr><tr><td>Sales</td><td>'+money(r.rev)+'</td></tr><tr><td>Variable costs (food, packaging, delivery commission, marketing, misc)</td><td>'+money(r.varC)+'</td></tr><tr><td>Rent</td><td>'+money(r.rent)+' <span class="'+(r.rentPct>.15?'bad':'hint')+'">('+pct(r.rentPct)+' of sales'+(r.rentPct>.15?' — too high, find cheaper space or more sales':'')+')</span></td></tr><tr><td>Staff</td><td>'+money(S.mv.staff)+'</td></tr><tr><td>Utilities</td><td>'+money(S.mv.util)+'</td></tr><tr><th>Operating profit (before tax, loan interest & depreciation)</th><th class="'+(r.ebitda>=0?'good':'bad')+'">'+money(r.ebitda)+'</th></tr></table></div>'+
+   '<div class="hint">Healthy targets: food cost 28–35%, rent under 12–15% of sales, staff 15–22%, operating margin 12–20%.</div>';
+}
+function mStatic(){const v=S.mv,r=mCalc(v);return '<h2>Money</h2><table>'+MF.map(f=>'<tr><td>'+esc(f[1])+'</td><td>'+v[f[0]]+'</td></tr>').join('')+'</table>'+mOutHTML();}
+function rRules(){
+  const A=S.A,P=S.P,c=A.c,isIN=S.cc==='in';let h='<h2>Licences, local factors & launch plan</h2>';
+  const LIC=isIN?[
+   ['FSSAI food licence','Basic registration up to ₹12 lakh yearly turnover; State licence above that. Apply on the FoSCoS portal.'],
+   ['GST registration','Needed once turnover crosses the threshold (or if you sell through delivery apps). Standalone restaurants usually charge 5% GST.'],
+   ['Shop & Establishment registration','From the state Labour Department, within 30 days of opening.'],
+   ['Health / trade licence','From the Municipal Corporation or local body.'],
+   ['Eating house licence','From the police in some cities (e.g. Delhi, Mumbai) — check locally.'],
+   ['Fire NOC','Usually needed above a seating/area limit, or in malls — check state rules.'],
+   ['Signage permission','From the municipal body for the board outside.'],
+   ['Music licence','If you play recorded music (PPL / IPRS or similar).'],
+   ['Pollution Control Board consent','For bigger kitchens or a diesel generator — check thresholds.'],
+   ['Liquor licence (State Excise)','Only if serving alcohol — slow and costly.']]:[
+   ['Business registration & tax number','As required by your country and city.'],['Food business permit / health inspection','From the local health department.'],['Food-handler / safety-supervisor certification','For at least one staff member.'],['Building occupancy & fire safety','Seating and kitchen exhaust approvals.'],['Signage, outdoor seating & music licences','From the city and the music-rights society.'],['Alcohol licence','Only if serving alcohol.'],['Employer registration & insurance','Workers\' compensation, liability insurance.']];
+  if(A.cnt.military)LIC.push(['Cantonment / military-area permissions','Military land was found nearby. If the site is inside a cantonment, the Cantonment Board issues trade licences and sets entry rules.']);
+  h+='<h3>Licences commonly required</h3><div class="hint">Common requirements only — confirm with the local authority or a licensing consultant before you sign a lease.</div><table>'+LIC.map(l=>'<tr><td style="width:35%"><b>'+esc(l[0])+'</b></td><td>'+esc(l[1])+'</td></tr>').join('')+'</table>';
+  const R=[];
+  if((c.university||0)+(c.college||0)+(c.coaching||0)>0)R.push(['Academic calendar','Colleges and coaching centres nearby: sales dip in vacations'+(isIN?' (roughly May–July and late December)':'')+' and late-night demand rises in exam weeks. Run student combos, and push delivery or office catering in vacations.']);
+  if(A.cnt.offices>30)R.push(['Office rhythm','Strong weekday lunch and evening-tea peaks, weaker Sundays. Offer corporate tie-ups, meal cards and bulk tea/coffee for meetings.']);
+  if(c.hospital)R.push(['Hospitals','Steady demand 24×7 from attendants and staff; they want hygienic, simple, value meals and tea. Early and late hours work.']);
+  if((c.station||0)+(c.bus_station||0))R.push(['Transit crowd','Commuters want speed: a 2-minute service target, a pre-packed grab shelf and digital payments.']);
+  if((c.worship||0)>5)R.push(['Places of worship','Festival days bring footfall spikes. Pure-veg expectations may apply near temples and gurudwaras.']);
+  if((c.hotel||0)+(c.attraction||0)>5)R.push(['Tourism seasonality','Visitor flow follows the season and weekends — staff flexibly and keep a local-speciality item on the menu.']);
+  if((c.mall||0))R.push(['Malls nearby','Mall food courts pull family and weekend crowds; a high-street location should win on price, parking or convenience.']);
+  if(A.cnt.industrial>3)R.push(['Industrial workforce','Shift-change peaks and value pricing; tie up for canteen or tea supply.']);
+  if(A.cnt.military)R.push(['Military / cantonment area','Disciplined, steady demand, but entry restrictions and approvals can limit walk-ins and deliveries.']);
+  if(A.density>8)R.push(['Saturated market','More than 8 food outlets per km² — compete on a clear niche, consistency and reviews, not on general menus.']);
+  else if(A.density<1)R.push(['Thin market','Few outlets mapped — either untapped or low spending power / poor mapping. Validate demand on foot before committing to a big format.']);
+  if(isIN)R.push(['Monsoon & weather','Rain (about July–September) cuts walk-ins: plan delivery and covered seating. Summer heat lifts cold-beverage sales — price shakes and coolers for margin.']);
+  R.push(['Parking & access',A.cnt.parking+' mapped parking areas within '+S.R+' km. Check 2-wheeler and car parking right at the shop — it decides sit-down traffic.']);
+  R.push(['Digital presence','Get a Google Business Profile, delivery-app listings and an Instagram page live before launch. In most cities, reviews drive more first visits than signboards.']);
+  h+='<h3>Local factors that will affect sales & scale</h3><table>'+R.map(r=>'<tr><td style="width:30%"><b>'+esc(r[0])+'</b></td><td>'+esc(r[1])+'</td></tr>').join('')+'</table>';
+  const TL=[['Weeks 1–2','Walk the pockets; count footfall; shortlist 3 spaces; negotiate rent, rent-free fit-out period and lock-in.'],['Weeks 2–4','Sign the lease; apply for the food licence, GST and trade licence; finalise layout, menu and recipe cards.'],['Weeks 3–8','Fit-out: electricals, exhaust, plumbing, counters. Order equipment.'],['Weeks 5–8','Lock vendors (dairy, vegetables, frozen, gravies, bakery, coffee, gas, packaging) with price lists; set up the POS.'],['Weeks 6–9','Hire through agencies and institutes; train; run trial cooking for 10 days.'],['Week 10','Soft launch to friends, nearby offices, hostels and college groups; fix the menu.'],['Week 11–12','Launch with an opening offer, delivery apps live, collect Google reviews.'],['Months 2–6','Track daily bills, food cost % and the best-selling items weekly; cut slow items; add combos that fill the slow hours.']];
+  h+='<h3>Launch timeline</h3><table>'+TL.map(t=>'<tr><td style="width:22%"><b>'+t[0]+'</b></td><td>'+esc(t[1])+'</td></tr>').join('')+'</table>';
+  h+='<h3>Field checklist before signing</h3><ul><li>Visit the 5 nearest competitors of your type at peak: queue length, average bill, best sellers, what customers complain about in Google reviews.</li><li>Ask 30–50 people from your top customer group what they would buy, when, and at what price.</li><li>Get 3 quotes each for frozen foods, ready gravies, dairy and coffee beans; check the supplier\'s food licence.</li><li>Confirm the electricity load, water supply, drainage, exhaust permission and commercial-use status of the property.</li><li>Check rent against the Money tab — keep rent under about 15% of realistic sales.</li></ul>';
+  return h;
+}
+const RENDER={ov:rOverview,comp:rComp,gap:rGap,plan:rPlan,loc:rLoc,src:rSrc,staff:rStaff,money:rMoney,rules:rRules};
+let curTab='ov';
+function renderAll(){
+  $('#tabs').innerHTML=TABS.map(t=>'<button data-t="'+t[0]+'"'+(t[0]===curTab?' class="on"':'')+'>'+t[1]+'</button>').join('');
+  $('#panels').innerHTML=TABS.map(t=>'<div class="panel'+(t[0]===curTab?' on':'')+'" id="p_'+t[0]+'"></div>').join('');
+  TABS.forEach(t=>{$('#p_'+t[0]).innerHTML=RENDER[t[0]]();});
+  wire();$('#exportBar').style.display='flex';$('#lnkWA').href='https://wa.me/?text='+encodeURIComponent(waText());
+}
+function rerenderPlanParts(){['ov','plan','loc','staff','money'].forEach(k=>{$('#p_'+k).innerHTML=RENDER[k]();});wire();drawHeat();$('#lnkWA').href='https://wa.me/?text='+encodeURIComponent(waText());}
+function wire(){
+  $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{curTab=b.dataset.t;$('#tabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p_'+curTab));});
+  if($('#clist')){$('#clist').innerHTML=compList();$('#cf').onchange=()=>$('#clist').innerHTML=compList();$('#cs').oninput=()=>$('#clist').innerHTML=compList();}
+  const sp=$('#selP'),sq=$('#selQ');
+  if(sp)sp.onchange=()=>{S.primary=sp.value;if(S.secondary===S.primary)S.secondary=pickSecondary(S.primary);S.P=buildPlan();S.mv=null;rerenderPlanParts();};
+  if(sq)sq.onchange=()=>{S.secondary=sq.value;S.P=buildPlan();S.mv=null;rerenderPlanParts();};
+  const mi=$('#mIn');if(mi){mi.oninput=e=>{const k=e.target.dataset.k;if(!k)return;const v=parseFloat(e.target.value);S.mv[k]=isFinite(v)?v:0;$('#mOut').innerHTML=mOutHTML();};$('#mOut').innerHTML=mOutHTML();}
+}
+function pickSecondary(pk){const G=S.A.groups.filter(g=>g.k!==pk&&g.k!=='bar');const pb=GMAP[pk].bev;const want=G.find(g=>pb?!g.bev:g.bev);return (want||G[0]).k;}
+
+/* ================= exports ================= */
+function waText(){
+  const A=S.A,P=S.P,r=mCalc(S.mv||mDefaults());
+  const gaps=A.groups.filter(g=>g.gap>0).slice(0,4).map(g=>'• '+g.label+' (+'+Math.round(g.gap*100)+' pts'+(g.n===0?', nobody offers it':'')+')').join('\n');
+  const sv=A.services.filter(s=>s.score>=.3).slice(0,3).map(s=>'• '+s.label).join('\n');
+  const pk=P.pockets.pockets.map((p,i)=>'• Pocket '+(i+1)+': https://www.google.com/maps/@'+p.la.toFixed(5)+','+p.lo.toFixed(5)+',17z'+(p.anchors[0]?' (near '+p.anchors[0].x.name+')':'')).join('\n');
+  return '*Garcha Cafe Planner — '+(S.place.area?S.place.area+', ':'')+(S.place.city||'')+' ('+S.R+' km)*\n'+
+   'Pin: https://www.google.com/maps/@'+S.lat.toFixed(5)+','+S.lng.toFixed(5)+',16z\n\n'+
+   '*Market:* '+A.food.length+' food outlets ('+A.cafes+' cafés/tea), '+A.density.toFixed(1)+' per km²\n'+
+   '*Top customers:* '+A.ranked.slice(0,3).map(([k])=>DRIVERS.find(d=>d[0]===k)[1]).join(', ')+'\n\n'+
+   '*Food gaps:*\n'+(gaps||'• none clear')+'\n*Service gaps:*\n'+(sv||'• none clear')+'\n\n'+
+   '*Concept:* '+P.name+'\n*Format:* '+P.fmt.name+', '+P.fmt.sqft[0]+'–'+P.fmt.sqft[1]+' sq ft\n*Price:* '+P.band+', '+money(P.ticket[0])+'–'+money(P.ticket[1])+' per bill\n*Hours:* '+fmtH(P.open)+'–'+fmtH(P.close)+'\n'+(P.hooks.length?'*Edge:* '+P.hooks.join(', ')+'\n':'')+
+   '*Staff:* '+P.staffN+' people, '+money(P.staffCost)+'/month\n\n'+
+   '*Money (estimate):* investment '+money(r.capex)+', sales '+money(r.rev)+'/month, profit '+money(r.ebitda)+'/month, payback '+(isFinite(r.payback)?r.payback.toFixed(1)+' months':'not reached')+'\n\n'+
+   '*Best spots:*\n'+(pk||'• use the pin')+'\n\n_Planning estimate from OpenStreetMap data — verify on the ground._';
+}
+function reportHTML(){
+  const css=document.querySelector('style').textContent;
+  const parts=TABS.map(t=>'<section class="card">'+(t[0]==='money'?mStatic():RENDER[t[0]]())+'</section>').join('');
+  return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cafe plan — '+esc(S.place.city||'')+'</title><style>'+css+' .panel{display:block}</style></head><body><header><h1>Garcha Cafe Planner — report</h1><p>'+esc(S.place.name||'')+' · '+S.R+' km · '+new Date().toLocaleDateString()+'</p></header><main>'+parts.replace(/<select[\s\S]*?<\/select>/g,'').replace(/<input[^>]*>/g,'')+'<footer>Map data © OpenStreetMap contributors · Planning estimates — verify on the ground · © mangeshwarsinghp14</footer></main></body></html>';
+}
+function csv(){const rows=[['name','type','cuisine_groups','opening_hours','phone','km','lat','lng','osm']];
+  S.A.food.forEach(f=>rows.push([f.name,f.kind,f.groups.join('|'),f.t.opening_hours||'',f.t.phone||f.t['contact:phone']||'',f.d.toFixed(3),f.lat,f.lng,osmLink(f)]));
+  return rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');}
+
+/* ================= main flow ================= */
+async function run(lat,lng){
+  setBusy(true);$('#cands').innerHTML='';
+  try{
+    S.lat=lat;S.lng=lng;S.R=+$('#radius').value;S.srcErr='';S.mv=null;
+    try{localStorage.setItem('gcp_last',JSON.stringify({lat,lng,q:$('#loc').value,r:S.R}));}catch(e){}
+    pin();if(S.map)S.map.setView([lat,lng],S.R>5?12:13);
+    status('Reading the address…');
+    S.place=await reverse(lat,lng);S.cc=S.place.cc;S.city=S.place.city;S.cur=S.cc==='in'?'INR':'USD';
+    status('Scanning '+S.R+' km for cafés, restaurants, colleges, offices, hospitals, stations, malls… (20–120 s)');
+    const main=await overpass(qMain(lat,lng,S.R*1000));
+    await sleep(1500);
+    status('Scanning '+Math.max(S.R,15)+' km for markets, wholesalers, frozen food, dairy, staffing agencies…');
+    let src={elements:[]};try{src=await overpass(qSrc(lat,lng,Math.max(S.R,15)*1000));}catch(e){S.srcErr=e.message;}
+    status('Analysing…');
+    S.A=analyse(main,src);
+    const cand=S.A.groups.filter(g=>g.k!=='bar');S.primary=cand[0].k;S.secondary=pickSecondary(S.primary);
+    S.P=buildPlan();curTab='ov';renderAll();drawMap();
+    status('Done — '+S.A.food.length+' food outlets, '+S.A.drv.length+' demand points, '+S.A.sEls.length+' supplier/staffing places analysed.');
+  }catch(e){status(esc(e.message||String(e)),true);console.error(e);}
+  finally{setBusy(false);}
+}
+$('#btnGo').onclick=async()=>{try{const p=await resolveInput();await run(p.lat,p.lng);}catch(e){status(esc(e.message),true);setBusy(false);}};
+$('#loc').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnGo').click();});
+$('#btnMe').onclick=()=>{if(!navigator.geolocation){status('This browser cannot share location.',true);return;}status('Getting your location…');
+  navigator.geolocation.getCurrentPosition(p=>{$('#loc').value=p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6);run(p.coords.latitude,p.coords.longitude);},e=>status('Location not available ('+esc(e.message)+'). Type or paste a location instead.',true),{enableHighAccuracy:true,timeout:15000});};
+$('#radius').onchange=()=>{if(S.lat!=null&&S.lay.circ)S.lay.circ.setRadius((+$('#radius').value)*1000);};
+$('#btnWA').onclick=async()=>{const ok=await copyText(waText());status(ok?'WhatsApp summary copied — paste it into any chat.':'Copy failed — use "Open in WhatsApp".',!ok);};
+$('#btnReport').onclick=()=>dl('cafe-plan-'+(S.city||'location').replace(/\W+/g,'-')+'.html',reportHTML(),'text/html');
+$('#btnCSV').onclick=()=>dl('competitors-'+(S.city||'location').replace(/\W+/g,'-')+'.csv','﻿'+csv(),'text/csv');
+$('#btnPrint').onclick=()=>{document.querySelectorAll('.panel').forEach(p=>p.classList.add('on'));window.print();setTimeout(()=>document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p_'+curTab)),500);};
+initMap();
+try{const s=JSON.parse(localStorage.getItem('gcp_last')||'null');if(s){$('#loc').value=s.q||'';if(s.r)$('#radius').value=String(s.r);}}catch(e){}
+</script>
+</body>
+</html>

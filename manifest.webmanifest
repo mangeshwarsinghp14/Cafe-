@@ -1,0 +1,15 @@
+{
+  "name": "Garcha Cafe Planner",
+  "short_name": "Cafe Planner",
+  "description": "Plan a cafe from a location: competitors, gaps, concept, franchise options, sourcing, staff, money and permissions. Rule-based, using OpenStreetMap data.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#7a3e12",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
