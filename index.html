@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- © mangeshwarsinghp14 — All rights reserved / Contact: mangeshwarsinghp14@gmail.com -->
-<!-- Garcha Cafe Planner v3 — rule-based (no AI) cafe planning from a location, using OpenStreetMap data -->
+<!-- Garcha Cafe Planner v4 — rule-based (no AI) cafe planning from a location, using OpenStreetMap data -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -582,7 +582,7 @@ function drawHeat(){
 }
 
 /* ================= renderers ================= */
-const TABS=[['ov','Overview'],['comp','Competitors'],['gap','Gaps'],['plan','Concept & menu'],['loc','Best spots'],['src','Sourcing'],['staff','Staff'],['money','Money'],['fr','Franchise'],['rules','Licences & risks'],['perm','Permissions & funding']];
+const TABS=[['ov','Overview'],['comp','Competitors'],['gap','Gaps'],['plan','Concept & menu'],['loc','Best spots'],['src','Sourcing'],['staff','Staff'],['money','Money'],['fr','Franchise'],['rules','Licences & risks'],['perm','Permissions & funding'],['cmp','Compare sites']];
 function barHTML(v,max,col){return '<div class="bar"><i style="width:'+clamp(v/(max||1)*100,0,100)+'%;background:'+(col||'#b8641f')+'"></i></div>';}
 function lvl(v){return v>=.66?'<span class="good">High</span>':v>=.4?'<span class="warn">Medium</span>':'<span>Low</span>';}
 function rOverview(){
@@ -591,6 +591,7 @@ function rOverview(){
   const kp=[[A.food.length,'food outlets mapped'],[A.cafes,'cafés / tea / coffee'],[A.density.toFixed(1),'outlets per km²'],[(c.university||0)+(c.college||0),'universities + colleges'],[(c.school||0)+(c.coaching||0),'schools + coaching'],[A.cnt.offices,'offices'],[(c.hospital||0),'hospitals'],[(c.mall||0)+(c.cinema||0),'malls + cinemas'],[(c.station||0)+(c.bus_station||0),'rail/metro/bus stations'],[(c.hotel||0)+(c.guesthouse||0),'hotels + guest houses']];
   let h='<h2>'+esc(S.place.area?S.place.area+', ':'')+esc(S.place.city||'Selected location')+' — '+S.R+' km scan</h2>';
   h+='<div class="hint">'+esc(S.place.name||(S.lat.toFixed(5)+', '+S.lng.toFixed(5)))+'</div>';
+  if(lowData())h+='<div class="note" style="border-left:4px solid #c0392b;margin:10px 0"><b>Thin map data here.</b> Only '+A.food.length+' food outlet'+(A.food.length===1?' is':'s are')+' mapped and '+A.drv.length+' demand point'+(A.drv.length===1?'':'s')+' were found within '+S.R+' km. Gaps, the concept and the money figures below rest on very little data, so treat them as rough. Try a bigger radius, or walk the area and count outlets before you decide.</div>';
   h+='<div class="concept" style="margin:10px 0"><div class="hint">Recommended concept</div><div class="big">'+esc(P.name)+'</div>'+
    '<div>'+esc(P.fmt.name)+' · '+P.fmt.sqft[0]+'–'+P.fmt.sqft[1]+' sq ft · '+(P.fmt.seats[1]?P.fmt.seats[0]+'–'+P.fmt.seats[1]+' seats':'standing/takeaway')+' · '+P.band+' pricing ('+money(P.ticket[0])+'–'+money(P.ticket[1])+' per bill) · '+fmtH(P.open)+'–'+fmtH(P.close)+'</div>'+
    (P.hooks.length?'<div style="margin-top:6px">Edge over competitors: <b>'+esc(P.hooks.join(' · '))+'</b></div>':'')+'</div>';
@@ -889,23 +890,59 @@ function rPerm(){
   return h;
 }
 
-const RENDER={ov:rOverview,comp:rComp,gap:rGap,plan:rPlan,loc:rLoc,src:rSrc,staff:rStaff,money:rMoney,fr:rFr,rules:rRules,perm:rPerm};
+const RENDER={ov:rOverview,comp:rComp,gap:rGap,plan:rPlan,loc:rLoc,src:rSrc,staff:rStaff,money:rMoney,fr:rFr,rules:rRules,perm:rPerm,cmp:rCmp};
 let curTab='ov';
+/* ================= compare saved sites (v4) ================= */
+const CMP_KEY='gcp_sites',CMP_MAX=12;
+function lowData(){return !!(S.A&&S.A.food.length<15);}
+function cmpLoad(){try{const a=JSON.parse(localStorage.getItem(CMP_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
+function cmpStore(a){try{localStorage.setItem(CMP_KEY,JSON.stringify(a.slice(0,CMP_MAX)));}catch(e){}}
+function cmpKey(){return S.lat.toFixed(4)+','+S.lng.toFixed(4)+','+S.R;}
+function cmpSnap(){
+  const A=S.A,P=S.P,r=mCalc(S.mv||mDefaults());
+  return {k:cmpKey(),t:Date.now(),place:(S.place.area?S.place.area+', ':'')+(S.place.city||(S.lat.toFixed(4)+', '+S.lng.toFixed(4))),
+    lat:+S.lat.toFixed(5),lng:+S.lng.toFixed(5),R:S.R,cur:S.cur,food:A.food.length,cafes:A.cafes,dens:+A.density.toFixed(1),drv:A.drv.length,
+    top:A.drv.length?A.ranked.slice(0,2).map(([k])=>DRIVERS.find(d=>d[0]===k)[1]).join(', '):'–',
+    gap:(A.groups.find(g=>g.gap>0)||{}).label||'–',concept:P.name,capex:r.capex,rev:r.rev,ebitda:r.ebitda,payback:isFinite(r.payback)?+r.payback.toFixed(1):null,low:lowData()};
+}
+function cmpSave(){if(!S.A||!S.P)return;const a=cmpLoad().filter(x=>x&&x.k!==cmpKey());a.unshift(cmpSnap());cmpStore(a);}
+function cmpMoney(n,cur){if(n==null||!isFinite(n))return '–';const inr=cur==='INR';const v=Math.round(n);return (v<0?'-':'')+(inr?'₹':'$')+Math.abs(v).toLocaleString(inr?'en-IN':'en-US');}
+function rCmp(){
+  const a=cmpLoad();
+  let h='<h2>Compare sites</h2><div class="hint">Every place you scan is saved on this phone (last '+CMP_MAX+'). Scan two or more places, then compare them here side by side. Money figures use the Money tab settings at the time of each scan.</div>';
+  if(a.length<2)return h+'<div class="note" style="margin-top:10px">'+(a.length?'One site saved so far. Scan another place to compare.':'No sites saved yet.')+'</div>';
+  const best=(f,hi)=>{const v=a.map(x=>x[f]).filter(x=>x!=null&&isFinite(x));if(!v.length)return null;return hi?Math.max(...v):Math.min(...v);};
+  const bE=best('ebitda',true),bP=best('payback',false),bC=best('capex',false);
+  const cell=(x,f,b,txt)=>'<td'+(b!=null&&x[f]===b&&a.length>1?' class="good"':'')+'>'+txt+'</td>';
+  h+='<div class="tw"><table id="cmpTbl" style="margin-top:10px"><tr><th>Site</th><th>Radius</th><th>Food outlets</th><th>Cafés</th><th>Per km²</th><th>Top customers</th><th>Biggest gap</th><th>Concept</th><th>Investment</th><th>Sales / month</th><th>Profit / month</th><th>Payback</th><th></th></tr>'+
+   a.map((x,i)=>'<tr><td><a href="https://www.google.com/maps/@'+x.lat+','+x.lng+',16z" target="_blank" rel="noopener">'+esc(x.place)+'</a>'+(x.k===(S.A?cmpKey():'')?' <span class="hint">(this scan)</span>':'')+(x.low?'<br><span class="bad">thin data</span>':'')+'<br><span class="hint">'+new Date(x.t).toLocaleDateString()+'</span></td><td>'+x.R+' km</td><td>'+x.food+'</td><td>'+x.cafes+'</td><td>'+x.dens+'</td><td>'+esc(x.top)+'</td><td>'+esc(x.gap)+'</td><td>'+esc(x.concept)+'</td>'+
+     cell(x,'capex',bC,cmpMoney(x.capex,x.cur))+'<td>'+cmpMoney(x.rev,x.cur)+'</td>'+cell(x,'ebitda',bE,cmpMoney(x.ebitda,x.cur))+cell(x,'payback',bP,x.payback!=null?x.payback+' months':'not reached')+
+     '<td><button class="cmpDel" data-i="'+i+'" aria-label="Remove '+esc(x.place)+'">Remove</button></td></tr>').join('')+'</table></div>';
+  h+='<div class="hint">Green marks the best value in a column: lowest investment, highest profit, fastest payback. Sites in different currencies are not directly comparable.</div>';
+  h+='<p><button id="cmpClear">Clear all saved sites</button></p>';
+  return h;
+}
+function cmpRefresh(){const el=$('#p_cmp');if(el){el.innerHTML=rCmp();wireCmp();}}
+function wireCmp(){
+  document.querySelectorAll('.cmpDel').forEach(b=>b.onclick=()=>{const a=cmpLoad();a.splice(+b.dataset.i,1);cmpStore(a);cmpRefresh();});
+  const c=$('#cmpClear');if(c)c.onclick=()=>{cmpStore([]);cmpRefresh();};
+}
 function renderAll(){
   $('#tabs').innerHTML=TABS.map(t=>'<button data-t="'+t[0]+'"'+(t[0]===curTab?' class="on"':'')+'>'+t[1]+'</button>').join('');
   $('#panels').innerHTML=TABS.map(t=>'<div class="panel'+(t[0]===curTab?' on':'')+'" id="p_'+t[0]+'"></div>').join('');
   TABS.forEach(t=>{$('#p_'+t[0]).innerHTML=RENDER[t[0]]();});
   wire();$('#exportBar').style.display='flex';$('#lnkWA').href='https://wa.me/?text='+encodeURIComponent(waText());
 }
-function rerenderPlanParts(){S.brR=null;S.fv=null;['ov','plan','loc','staff','money','fr'].forEach(k=>{$('#p_'+k).innerHTML=RENDER[k]();});wire();drawHeat();$('#lnkWA').href='https://wa.me/?text='+encodeURIComponent(waText());}
+function rerenderPlanParts(){S.brR=null;S.fv=null;cmpSave();cmpRefresh();['ov','plan','loc','staff','money','fr'].forEach(k=>{$('#p_'+k).innerHTML=RENDER[k]();});wire();drawHeat();$('#lnkWA').href='https://wa.me/?text='+encodeURIComponent(waText());}
 function wire(){
   $('#tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{curTab=b.dataset.t;$('#tabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p_'+curTab));});
   if($('#clist')){$('#clist').innerHTML=compList();$('#cf').onchange=()=>$('#clist').innerHTML=compList();$('#cs').oninput=()=>$('#clist').innerHTML=compList();}
   const sp=$('#selP'),sq=$('#selQ');
   if(sp)sp.onchange=()=>{S.primary=sp.value;if(S.secondary===S.primary)S.secondary=pickSecondary(S.primary);S.P=buildPlan();S.mv=null;rerenderPlanParts();};
   if(sq)sq.onchange=()=>{S.secondary=sq.value;S.P=buildPlan();S.mv=null;rerenderPlanParts();};
-  const mi=$('#mIn');if(mi){mi.oninput=e=>{const k=e.target.dataset.k;if(!k)return;const v=parseFloat(e.target.value);S.mv[k]=isFinite(v)?v:0;$('#mOut').innerHTML=mOutHTML();if($('#fOut'))$('#fOut').innerHTML=fOutHTML();};$('#mOut').innerHTML=mOutHTML();}
+  const mi=$('#mIn');if(mi){mi.oninput=e=>{const k=e.target.dataset.k;if(!k)return;const v=parseFloat(e.target.value);S.mv[k]=isFinite(v)?v:0;$('#mOut').innerHTML=mOutHTML();clearTimeout(S.cmpT);S.cmpT=setTimeout(()=>{cmpSave();cmpRefresh();},600);if($('#fOut'))$('#fOut').innerHTML=fOutHTML();};$('#mOut').innerHTML=mOutHTML();}
   const fsel=$('#selBrand');if(fsel)fsel.onchange=()=>{S.brand=fsel.value;S.fv=null;$('#p_fr').innerHTML=rFr();wire();};
+  wireCmp();
   const fi=$('#fIn');if(fi){fi.oninput=e=>{const k=e.target.dataset.k;if(!k)return;const v=parseFloat(e.target.value);S.fv[k]=isFinite(v)?v:0;$('#fOut').innerHTML=fOutHTML();};$('#fOut').innerHTML=fOutHTML();}
 }
 function pickSecondary(pk){const G=S.A.groups.filter(g=>g.k!==pk&&g.k!=='bar');const pb=GMAP[pk].bev;const want=G.find(g=>pb?!g.bev:g.bev);return (want||G[0]).k;}
@@ -913,13 +950,15 @@ function pickSecondary(pk){const G=S.A.groups.filter(g=>g.k!==pk&&g.k!=='bar');c
 /* ================= exports ================= */
 function waText(){
   const A=S.A,P=S.P,r=mCalc(S.mv||mDefaults());
-  const gaps=A.groups.filter(g=>g.gap>0).slice(0,4).map(g=>'• '+g.label+' (+'+Math.round(g.gap*100)+' pts'+(g.n===0?', nobody offers it':'')+')').join('\n');
+  const low=lowData();
+  const gaps=A.groups.filter(g=>g.gap>0).slice(0,4).map(g=>'• '+g.label+' (+'+Math.round(g.gap*100)+' pts'+(g.n===0?(low?', none mapped':', nobody offers it'):'')+')').join('\n');
+  const topC=A.drv.length?A.ranked.slice(0,3).map(([k])=>DRIVERS.find(d=>d[0]===k)[1]).join(', '):'no demand points mapped';
   const sv=A.services.filter(s=>s.score>=.3).slice(0,3).map(s=>'• '+s.label).join('\n');
   const pk=P.pockets.pockets.map((p,i)=>'• Pocket '+(i+1)+': https://www.google.com/maps/@'+p.la.toFixed(5)+','+p.lo.toFixed(5)+',17z'+(p.anchors[0]?' (near '+p.anchors[0].x.name+')':'')).join('\n');
   return '*Garcha Cafe Planner — '+(S.place.area?S.place.area+', ':'')+(S.place.city||'')+' ('+S.R+' km)*\n'+
    'Pin: https://www.google.com/maps/@'+S.lat.toFixed(5)+','+S.lng.toFixed(5)+',16z\n\n'+
    '*Market:* '+A.food.length+' food outlets ('+A.cafes+' cafés/tea), '+A.density.toFixed(1)+' per km²\n'+
-   '*Top customers:* '+A.ranked.slice(0,3).map(([k])=>DRIVERS.find(d=>d[0]===k)[1]).join(', ')+'\n\n'+
+   '*Top customers:* '+topC+'\n'+(low?'⚠️ _Thin map data here ('+A.food.length+' outlets) — treat gaps and figures as rough._\n':'')+'\n'+
    '*Food gaps:*\n'+(gaps||'• none clear')+'\n*Service gaps:*\n'+(sv||'• none clear')+'\n\n'+
    '*Concept:* '+P.name+'\n*Format:* '+P.fmt.name+', '+P.fmt.sqft[0]+'–'+P.fmt.sqft[1]+' sq ft\n*Price:* '+P.band+', '+money(P.ticket[0])+'–'+money(P.ticket[1])+' per bill\n*Hours:* '+fmtH(P.open)+'–'+fmtH(P.close)+'\n'+(P.hooks.length?'*Edge:* '+P.hooks.join(', ')+'\n':'')+
    '*Staff:* '+P.staffN+' people, '+money(P.staffCost)+'/month\n\n'+
@@ -928,7 +967,7 @@ function waText(){
 }
 function reportHTML(){
   const css=document.querySelector('style').textContent;
-  const parts=TABS.map(t=>'<section class="card">'+(t[0]==='money'?mStatic():t[0]==='fr'?fStatic():RENDER[t[0]]())+'</section>').join('');
+  const parts=TABS.map(t=>'<section class="card">'+(t[0]==='money'?mStatic():t[0]==='fr'?fStatic():t[0]==='cmp'?rCmp().replace(/<button[\s\S]*?<\/button>/g,''):RENDER[t[0]]())+'</section>').join('');
   return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cafe plan — '+esc(S.place.city||'')+'</title><style>'+css+' .panel{display:block}</style></head><body><header><h1>Garcha Cafe Planner — report</h1><p>'+esc(S.place.name||'')+' · '+S.R+' km · '+new Date().toLocaleDateString()+'</p></header><main>'+parts.replace(/<select[\s\S]*?<\/select>/g,'').replace(/<input[^>]*>/g,'')+'<footer>Map data © OpenStreetMap contributors · Planning estimates — verify on the ground · © mangeshwarsinghp14</footer></main></body></html>';
 }
 function csv(){const rows=[['name','type','cuisine_groups','opening_hours','phone','km','lat','lng','osm']];
@@ -958,7 +997,7 @@ async function run(lat,lng){
     await sleep(60);
     S.A=analyse(main,src);
     const cand=S.A.groups.filter(g=>g.k!=='bar');S.primary=cand[0].k;S.secondary=pickSecondary(S.primary);
-    S.brR=null;S.fv=null;S.brand=null;S.P=buildPlan();curTab='ov';renderAll();drawMap();
+    S.brR=null;S.fv=null;S.brand=null;S.P=buildPlan();curTab='ov';cmpSave();renderAll();drawMap();
     Prog.done('Done — '+S.A.food.length+' food outlets, '+S.A.drv.length+' demand points, '+S.A.sEls.length+' supplier/staffing places analysed.');
   }catch(e){Prog.error(esc(e.message||String(e)));console.error(e);}
   finally{setBusy(false);}
